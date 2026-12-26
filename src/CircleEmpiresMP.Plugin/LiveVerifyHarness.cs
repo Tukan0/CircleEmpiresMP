@@ -211,6 +211,7 @@ namespace CircleEmpiresMP.Plugin
                     ThingType rangedType = FindRangedType(g);
                     Thing hf = g.generateMap.CreateThing(p4.startCircle.currentPos.x - 400, p4.startCircle.currentPos.y, combatType, p4.startCircle, p4, null, 1, 0, 0, 0);
                     Thing cf = g.generateMap.CreateThing(p4.startCircle.currentPos.x + 400, p4.startCircle.currentPos.y, combatType, p4.startCircle, p5, null, 1, 0, 0, 0);
+                    if (cf != null) cf.GetExtraLives(2, cf.currentPos);
                     if (rangedType != null)
                     {
                         g.generateMap.CreateThing(p4.startCircle.currentPos.x - 1400, p4.startCircle.currentPos.y + 300, rangedType, p4.startCircle, p4, null, 1, 0, 0, 0);
@@ -287,12 +288,14 @@ namespace CircleEmpiresMP.Plugin
                 else if (_phase == 1 && _timer > 6.5f)
                 {
                     Player p5 = g.players[5];
-                    bool ok = g.locallyControlledPlayer == p5 && g.players[4].startCircle != p5.startCircle && _mgr.ClientSync.ReceivedSnapshots >= 10 && _mgr.ClientSync.ReceivedArrows > 0;
+                    int orbsCount = UnityEngine.Object.FindObjectsOfType<Orb>().Length;
+                    bool ok = g.locallyControlledPlayer == p5 && g.players[4].startCircle != p5.startCircle && _mgr.ClientSync.ReceivedSnapshots >= 10 && _mgr.ClientSync.ReceivedArrows > 0 && orbsCount > 0;
                     MpLog.Info("[VERIFY][CLIENT] PVP PhaseC snapshots=" + _mgr.ClientSync.ReceivedSnapshots
                         + " p5WoodAfter=" + p5.resources[0]
                         + " entities=" + _mgr.Registry.Count
                         + " attacksReceived=" + _mgr.ClientSync.ReceivedAttacks
                         + " arrowsReceived=" + _mgr.ClientSync.ReceivedArrows
+                        + " orbsCount=" + orbsCount
                         + " cmdRttMs=" + _mgr.Stats.LastCmdRttMs);
                     MpLog.Info(ok ? "[VERIFY][CLIENT] PASS:PVP" : "[VERIFY][CLIENT] FAIL:PVP");
                     _done = true;

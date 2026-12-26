@@ -62,10 +62,10 @@ namespace CircleEmpiresMP.Plugin
                 t.hpMax = s.HpMax;
                 t.xp = s.Xp;
                 t.xpMax = s.XpMax;
-                t.extraLives = s.ExtraLives;
                 t.resourceAmountTotal = s.ResourceAmountTotal;
                 t.coolDownMultiplier = 1000;
                 GameReflect.SetThingPos(t, s.X, s.Y);
+                ApplyExtraLives(t, s.ExtraLives);
                 ApplyFacingAnim(t, s.FacingDir, s.AnimId);
                 ApplyStatusFlags(t, g, s.StatusFlags);
                 ApplyCarry(t, g, s.CarryTypeId, s.CarryAmount);
@@ -251,7 +251,7 @@ namespace CircleEmpiresMP.Plugin
 
                     if ((d.Mask & ThingDirtyFlags.Extra) != 0)
                     {
-                        t.extraLives = d.ExtraLives;
+                        ApplyExtraLives(t, d.ExtraLives);
                         t.resourceAmountTotal = d.ResourceAmountTotal;
                     }
                 }
@@ -447,8 +447,28 @@ namespace CircleEmpiresMP.Plugin
             {
                 t.circle.RemoveThing(t);
             }
+            if (t.extraLives > 0)
+            {
+                t.LooseExtraLives(t.extraLives);
+            }
             g.allThings.Remove(t);
             Object.Destroy(t.gameObject);
+        }
+
+        private static void ApplyExtraLives(Thing t, int targetLives)
+        {
+            if (t == null) return;
+            if (targetLives < 0) targetLives = 0;
+            int diff = targetLives - t.extraLives;
+            if (diff > 0)
+            {
+                V2Int pos = t.currentPos ?? new V2Int(0, 0);
+                t.GetExtraLives(diff, pos);
+            }
+            else if (diff < 0)
+            {
+                t.LooseExtraLives(-diff);
+            }
         }
 
         public void ApplyClientCircleVisibility(General g, Circle c, bool visible, bool everDiscovered)
