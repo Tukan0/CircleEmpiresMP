@@ -164,7 +164,9 @@ namespace CircleEmpiresMP.Plugin
                         + " p4Wood=" + g.players[4].resources[0]
                         + " maxTransformDelta=" + maxTransformDelta.ToString("F2")
                         + " animActive=" + animActive
-                        + " attacksReceived=" + _mgr.ClientSync.ReceivedAttacks);
+                        + " attacksReceived=" + _mgr.ClientSync.ReceivedAttacks
+                        + " arrowsReceived=" + _mgr.ClientSync.ReceivedArrows
+                        + " cmdRttMs=" + _mgr.Stats.LastCmdRttMs);
                     MpLog.Info(ok ? "[VERIFY][CLIENT] PASS:ARCHON" : "[VERIFY][CLIENT] FAIL:ARCHON");
                     _done = true;
                 }
@@ -204,10 +206,22 @@ namespace CircleEmpiresMP.Plugin
                     Player p4 = g.players[4];
                     Player p5 = g.players[5];
 
-                    // Now place 1 combat unit from each player into p4's start circle to test real PvP hostility & combat damage
+                    // Place 1 melee + 1 ranged unit from each player in p4's start circle to test real PvP hostility, ranged projectiles & combat damage
                     ThingType combatType = FindCombatType(g);
+                    ThingType rangedType = FindRangedType(g);
                     Thing hf = g.generateMap.CreateThing(p4.startCircle.currentPos.x - 400, p4.startCircle.currentPos.y, combatType, p4.startCircle, p4, null, 1, 0, 0, 0);
                     Thing cf = g.generateMap.CreateThing(p4.startCircle.currentPos.x + 400, p4.startCircle.currentPos.y, combatType, p4.startCircle, p5, null, 1, 0, 0, 0);
+                    if (rangedType != null)
+                    {
+                        g.generateMap.CreateThing(p4.startCircle.currentPos.x - 1400, p4.startCircle.currentPos.y + 300, rangedType, p4.startCircle, p4, null, 1, 0, 0, 0);
+                        g.generateMap.CreateThing(p4.startCircle.currentPos.x + 1400, p4.startCircle.currentPos.y + 300, rangedType, p4.startCircle, p5, null, 1, 0, 0, 0);
+                    }
+                    // Also place ranged units in p5's start circle so Client definitely observes flying arrows & ranged attack anims
+                    if (rangedType != null && p5.startCircle != null && p5.startCircle != p4.startCircle)
+                    {
+                        g.generateMap.CreateThing(p5.startCircle.currentPos.x - 1200, p5.startCircle.currentPos.y, rangedType, p5.startCircle, p5, null, 1, 0, 0, 0);
+                        g.generateMap.CreateThing(p5.startCircle.currentPos.x + 1200, p5.startCircle.currentPos.y, combatType, p5.startCircle, p4, null, 1, 0, 0, 0);
+                    }
                     _hostTestFighterId = hf != null ? (uint)hf.permaId : 0;
                     _clientTestFighterId = cf != null ? (uint)cf.permaId : 0;
                     int canFight = (hf != null && cf != null) ? cf.CanBeFoughtByPlayer(p4) : -1;
@@ -273,11 +287,13 @@ namespace CircleEmpiresMP.Plugin
                 else if (_phase == 1 && _timer > 6.5f)
                 {
                     Player p5 = g.players[5];
-                    bool ok = g.locallyControlledPlayer == p5 && g.players[4].startCircle != p5.startCircle && _mgr.ClientSync.ReceivedSnapshots >= 10;
+                    bool ok = g.locallyControlledPlayer == p5 && g.players[4].startCircle != p5.startCircle && _mgr.ClientSync.ReceivedSnapshots >= 10 && _mgr.ClientSync.ReceivedArrows > 0;
                     MpLog.Info("[VERIFY][CLIENT] PVP PhaseC snapshots=" + _mgr.ClientSync.ReceivedSnapshots
                         + " p5WoodAfter=" + p5.resources[0]
                         + " entities=" + _mgr.Registry.Count
-                        + " attacksReceived=" + _mgr.ClientSync.ReceivedAttacks);
+                        + " attacksReceived=" + _mgr.ClientSync.ReceivedAttacks
+                        + " arrowsReceived=" + _mgr.ClientSync.ReceivedArrows
+                        + " cmdRttMs=" + _mgr.Stats.LastCmdRttMs);
                     MpLog.Info(ok ? "[VERIFY][CLIENT] PASS:PVP" : "[VERIFY][CLIENT] FAIL:PVP");
                     _done = true;
                 }
@@ -415,6 +431,19 @@ namespace CircleEmpiresMP.Plugin
             {
                 ThingType tt = p.race.reqruitList[i];
                 if (tt != null && tt.isMobile > 0 && tt.isWall == 0 && g.HasResourcesToBuy(p, tt, 1) > 0)
+                {
+                    return tt;
+                }
+            }
+            return null;
+        }
+
+        private static ThingType FindRangedType(General g)
+        {
+            for (int i = 0; i < g.manageContent.thingTypes.Count; i++)
+            {
+                ThingType tt = g.manageContent.thingTypes[i];
+                if (tt != null && tt.isMobile > 0 && tt.canAttack > 0 && tt.canBeAttacked > 0 && tt.isWorker == 0 && tt.isBuilding == 0 && tt.range > g.meleeRange && tt.damage > 0 && tt.arrowSprite != null && tt.bossOnly == 0 && tt.inDLCs.Count == 0)
                 {
                     return tt;
                 }

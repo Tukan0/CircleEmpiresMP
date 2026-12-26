@@ -31,11 +31,22 @@ namespace CircleEmpiresMP.Protocol
         private Thread _readThread;
         private Thread _writeThread;
 
+        private long _bytesSent;
+        private long _bytesReceived;
+        private long _packetsSent;
+        private long _packetsReceived;
+
         private readonly Action<string> _log;
 
         public MpRole Role { get; private set; }
         public bool IsRunning => _running;
         public bool IsPeerConnected => _peerConnected;
+        public long TotalBytesSent => Interlocked.Read(ref _bytesSent);
+        public long TotalBytesReceived => Interlocked.Read(ref _bytesReceived);
+        public long TotalPacketsSent => Interlocked.Read(ref _packetsSent);
+        public long TotalPacketsReceived => Interlocked.Read(ref _packetsReceived);
+        public int OutgoingQueueCount { get { lock (_outLock) return _outgoing.Count; } }
+        public int IncomingQueueCount { get { lock (_inLock) return _incoming.Count; } }
 
         public TcpTransport(Action<string> log = null)
         {
@@ -87,6 +98,8 @@ namespace CircleEmpiresMP.Protocol
                 {
                     TcpClient incoming = _listener.AcceptTcpClient();
                     incoming.NoDelay = true;
+                    incoming.SendBufferSize = 65536;
+                    incoming.ReceiveBufferSize = 65536;
                     incoming.SendTimeout = 5000;
                     if (_peerConnected)
                     {
@@ -116,6 +129,8 @@ namespace CircleEmpiresMP.Protocol
             {
                 TcpClient client = new TcpClient();
                 client.NoDelay = true;
+                client.SendBufferSize = 65536;
+                client.ReceiveBufferSize = 65536;
                 client.SendTimeout = 5000;
                 client.Connect(host, port);
                 if (!_running)
@@ -141,6 +156,10 @@ namespace CircleEmpiresMP.Protocol
             {
                 _outgoing.Clear();
             }
+            Interlocked.Exchange(ref _bytesSent, 0);
+            Interlocked.Exchange(ref _bytesReceived, 0);
+            Interlocked.Exchange(ref _packetsSent, 0);
+            Interlocked.Exchange(ref _packetsReceived, 0);
             _client = tcp;
             _stream = tcp.GetStream();
             _peerConnected = true;
@@ -169,6 +188,8 @@ namespace CircleEmpiresMP.Protocol
                         reason = "Remote closed connection";
                         break;
                     }
+                    Interlocked.Add(ref _bytesReceived, 5 + (pkt.Payload != null ? pkt.Payload.Length : 0));
+                    Interlocked.Increment(ref _packetsReceived);
                     lock (_inLock)
                     {
                         _incoming.Enqueue(pkt);
@@ -204,6 +225,8 @@ namespace CircleEmpiresMP.Protocol
                         NetworkStream s = _stream;
                         if (s == null) break;
                         PacketFraming.WriteFrame(s, next.Value.Type, next.Value.Payload);
+                        Interlocked.Add(ref _bytesSent, 5 + (next.Value.Payload != null ? next.Value.Payload.Length : 0));
+                        Interlocked.Increment(ref _packetsSent);
                     }
                     else
                     {
@@ -339,6 +362,10 @@ namespace CircleEmpiresMP.Protocol
             lock (_inLock) { _incoming.Clear(); }
             lock (_outLock) { _outgoing.Clear(); }
             lock (_eventLock) { _connectEvents.Clear(); _disconnectEvents.Clear(); }
+            Interlocked.Exchange(ref _bytesSent, 0);
+            Interlocked.Exchange(ref _bytesReceived, 0);
+            Interlocked.Exchange(ref _packetsSent, 0);
+            Interlocked.Exchange(ref _packetsReceived, 0);
             Role = MpRole.None;
         }
 

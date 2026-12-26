@@ -11,6 +11,7 @@ namespace CircleEmpiresMP.Plugin
 
         public int ReceivedSnapshots { get; private set; }
         public int ReceivedAttacks { get; private set; }
+        public int ReceivedArrows { get; private set; }
         public uint LastAppliedSeq { get; private set; }
 
         public ClientWorldSync(MultiplayerManager mgr)
@@ -22,6 +23,7 @@ namespace CircleEmpiresMP.Plugin
         {
             ReceivedSnapshots = 0;
             ReceivedAttacks = 0;
+            ReceivedArrows = 0;
             LastAppliedSeq = 0;
         }
 
@@ -63,7 +65,7 @@ namespace CircleEmpiresMP.Plugin
                 t.extraLives = s.ExtraLives;
                 t.resourceAmountTotal = s.ResourceAmountTotal;
                 t.coolDownMultiplier = 1000;
-                GameReflect.SetThingPos(t, new V2Int(s.X, s.Y));
+                GameReflect.SetThingPos(t, s.X, s.Y);
                 ApplyFacingAnim(t, s.FacingDir, s.AnimId);
                 ApplyStatusFlags(t, g, s.StatusFlags);
                 ApplyCarry(t, g, s.CarryTypeId, s.CarryAmount);
@@ -132,6 +134,16 @@ namespace CircleEmpiresMP.Plugin
                     SpawnSyncedThing(g, pkt.SpawnedThings[i]);
                 }
 
+                // Adaptive interpolation timing based on measured arrival interval & jitter
+                float interpDuration = _mgr.Stats != null
+                    ? Mathf.Clamp(_mgr.Stats.AvgSnapIntervalSec + _mgr.Stats.JitterSec * 1.5f, 0.055f, 0.16f)
+                    : 0.065f;
+                float movingGrace = Mathf.Clamp(interpDuration * 1.8f, 0.14f, 0.30f);
+                if (_mgr.Stats != null)
+                {
+                    _mgr.Stats.InterpDurationMs = Mathf.RoundToInt(interpDuration * 1000f);
+                }
+
                 // 3. Updates
                 for (int i = 0; i < pkt.UpdatedThings.Count; i++)
                 {
@@ -178,7 +190,7 @@ namespace CircleEmpiresMP.Plugin
                         if (dist > 3000 || (t.thingType != null && t.thingType.isMobile <= 0) || (t.circle != null && t.circle.isVisible == 0))
                         {
                             _mgr.Registry.Interps.Remove(d.NetId);
-                            GameReflect.SetThingPos(t, new V2Int(d.X, d.Y));
+                            GameReflect.SetThingPos(t, d.X, d.Y);
                         }
                         else if (dist > 0)
                         {
@@ -189,8 +201,8 @@ namespace CircleEmpiresMP.Plugin
                                 TargetX = d.X,
                                 TargetY = d.Y,
                                 Elapsed = 0f,
-                                Duration = 0.065f,
-                                MovingGrace = 0.14f
+                                Duration = interpDuration,
+                                MovingGrace = movingGrace
                             };
                         }
                     }
@@ -261,14 +273,18 @@ namespace CircleEmpiresMP.Plugin
                     g.RefreshPlayerCircles();
                 }
 
-                // 6. Attack visual events (melee swings, ranged launches, hit SFX)
+                // 6. Attack visual events (melee swings, ranged launches, hit/launch SFX)
                 for (int i = 0; i < pkt.Attacks.Count; i++)
                 {
                     AttackVisualEvent av = pkt.Attacks[i];
                     ReceivedAttacks++;
                     Thing attacker = _mgr.Registry.GetThing(av.AttackerNetId);
-                    if (attacker == null || attacker.circle == null || attacker.circle.isVisible == 0) continue;
+                    if (attacker == null) continue;
                     Thing target = av.TargetNetId > 0 ? _mgr.Registry.GetThing(av.TargetNetId) : null;
+
+                    bool attackerVis = attacker.circle != null && attacker.circle.isVisible > 0;
+                    bool targetVis = target != null && target.circle != null && target.circle.isVisible > 0;
+                    if (!attackerVis && !targetVis) continue;
 
                     if (target != null && target.currentPos != null && attacker.currentPos != null && attacker.spriteRenderer != null)
                     {
@@ -279,16 +295,21 @@ namespace CircleEmpiresMP.Plugin
                     attacker.coolDownMultiplier = 1000;
                     if (attacker.thingType != null && attacker.thingType.spritesAttacking != null && attacker.thingType.spritesAttacking.Count > 0)
                     {
-                        attacker.timeBeforeNextFrame = (attacker.thingType.attackAnimationFrameDurations != null && attacker.thingType.attackAnimationFrameDurations.Count > 0)
-                            ? Mathf.Max(20, attacker.thingType.attackAnimationFrameDurations[0])
-                            : 60;
-                        GameReflect.SetManualAnim(attacker, "attacking", 0);
-                        attacker.UpdateAnimationWithSpeeds();
+                        int startFrame = Mathf.Clamp(attacker.thingType.actualAttackFrame, 0, attacker.thingType.spritesAttacking.Count - 1);
+                        GameReflect.SetManualAnim(attacker, "attacking", startFrame);
+                        attacker.timeBeforeNextFrame = Mathf.Clamp(attacker.timeBeforeNextFrame, 25, 250);
                     }
 
-                    if (attacker.thingType != null && attacker.thingType.range <= g.meleeRange && target != null)
+                    if (attacker.thingType != null)
                     {
-                        GameReflect.PlayHitSound(attacker, target);
+                        if (attacker.thingType.range <= g.meleeRange && target != null)
+                        {
+                            GameReflect.PlayHitSound(attacker, target);
+                        }
+                        else if (attacker.thingType.range > g.meleeRange)
+                        {
+                            GameReflect.PlayRangedLaunchSound(attacker);
+                        }
                     }
                 }
 
@@ -299,14 +320,19 @@ namespace CircleEmpiresMP.Plugin
                     if (av.ThingTypeId < 0 || av.ThingTypeId >= g.manageContent.thingTypes.Count) continue;
                     ThingType tt = g.manageContent.thingTypes[av.ThingTypeId];
                     if (tt == null || (tt.arrowSprite == null && tt.arrowParticles == 0)) continue;
-                    Circle c = g.CircleWithPoint(av.StartX, av.StartY, 0) ?? g.ClosestCircleToPoint(av.StartX, av.StartY);
-                    if (c == null || c.isVisible == 0) continue;
+                    Circle startC = g.CircleWithPoint(av.StartX, av.StartY, 0) ?? g.ClosestCircleToPoint(av.StartX, av.StartY);
+                    Circle endC = g.CircleWithPoint(av.EndX, av.EndY, 0) ?? g.ClosestCircleToPoint(av.EndX, av.EndY);
+                    if ((startC == null || startC.isVisible == 0) && (endC == null || endC.isVisible == 0)) continue;
+                    Circle spawnC = startC ?? endC;
                     V2Int sp = new V2Int(av.StartX, av.StartY);
                     V2Int ep = new V2Int(av.EndX, av.EndY);
-                    Arrow arrow = g.generateMap.CreateArrow(null, sp, tt, c, g.locallyControlledPlayer, null, 0, 0, null, null, 0, ep);
+                    Arrow arrow = g.generateMap.CreateArrow(null, sp, tt, spawnC, g.locallyControlledPlayer, null, 0, 0, null, null, 0, ep);
                     if (arrow != null)
                     {
                         arrow.targetPos = ep;
+                        if (arrow.visual != null) arrow.visual.SetActive(spawnC.isVisible > 0);
+                        arrow.UpdateTransformPosition();
+                        ReceivedArrows++;
                     }
                 }
             }
@@ -352,7 +378,7 @@ namespace CircleEmpiresMP.Plugin
                 int dx = st.TargetX - st.StartX;
                 int dy = st.TargetY - st.StartY;
 
-                GameReflect.SetThingPos(t, new V2Int(nx, ny));
+                GameReflect.SetThingPos(t, nx, ny);
                 if (dx != 0 && t.spriteRenderer != null)
                 {
                     t.spriteRenderer.flipX = dx < 0;
@@ -369,7 +395,7 @@ namespace CircleEmpiresMP.Plugin
                     st.MovingGrace -= dt;
                     if (st.MovingGrace > 0f)
                     {
-                        // Keep walk animation active between 50ms packets to eliminate Idle/Walk flicker
+                        // Keep walk animation active between snapshots to eliminate Idle/Walk flicker
                         t.hspeed = (dx != 0 || dy != 0) ? dx : 1;
                         t.vspeed = dy;
                         _mgr.Registry.Interps[netId] = st;
@@ -382,7 +408,7 @@ namespace CircleEmpiresMP.Plugin
                     }
                 }
 
-                if (g != null)
+                if (g != null && (t.circle == null || t.circle.PointIsInCircle(nx, ny, 0) == 0))
                 {
                     Circle curCircle = g.CircleWithPoint(nx, ny, 0);
                     if (curCircle != null && t.circle != curCircle)

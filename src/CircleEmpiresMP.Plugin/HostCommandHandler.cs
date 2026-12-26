@@ -9,6 +9,7 @@ namespace CircleEmpiresMP.Plugin
         private readonly MultiplayerManager _mgr;
 
         public int ExecutedCommands { get; private set; }
+        public uint LastProcessedCmdSeq { get; private set; }
 
         public HostCommandHandler(MultiplayerManager mgr)
         {
@@ -18,6 +19,7 @@ namespace CircleEmpiresMP.Plugin
         public void Reset()
         {
             ExecutedCommands = 0;
+            LastProcessedCmdSeq = 0;
         }
 
         public void Handle(ClientCommandPacket cmd)
@@ -60,6 +62,7 @@ namespace CircleEmpiresMP.Plugin
             }
 
             ExecutedCommands++;
+            if (cmd.CmdSeq > LastProcessedCmdSeq) LastProcessedCmdSeq = cmd.CmdSeq;
             _mgr.HostSync.ForceSendImmediate();
         }
 

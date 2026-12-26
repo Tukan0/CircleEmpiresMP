@@ -10,7 +10,7 @@ namespace CircleEmpiresMP.Plugin
     {
         public const string PluginGuid = "com.circleempires.mp";
         public const string PluginName = "Circle Empires Multiplayer Mod";
-        public const string PluginVersion = "0.1.2";
+        public const string PluginVersion = "0.1.3";
 
         private Harmony _harmony;
 

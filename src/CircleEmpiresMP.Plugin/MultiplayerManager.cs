@@ -17,12 +17,14 @@ namespace CircleEmpiresMP.Plugin
         public HostWorldSync HostSync { get; private set; }
         public ClientWorldSync ClientSync { get; private set; }
         public HostCommandHandler CmdHandler { get; private set; }
+        public NetStats Stats { get; private set; }
         public LiveVerifyHarness VerifyHarness { get; private set; }
         public CliConfig Config { get; private set; }
 
         private General _general;
         private float _pingTimer;
         private bool _autoStarted;
+        private uint _nextClientCmdSeq;
 
         public General GeneralRef
         {
@@ -47,6 +49,7 @@ namespace CircleEmpiresMP.Plugin
             HostSync = new HostWorldSync(this);
             ClientSync = new ClientWorldSync(this);
             CmdHandler = new HostCommandHandler(this);
+            Stats = new NetStats(this);
             VerifyHarness = new LiveVerifyHarness(this);
 
             if (Config.Seed > 0) Session.Lobby.Seed = Config.Seed;
@@ -81,10 +84,12 @@ namespace CircleEmpiresMP.Plugin
             if (Session.IsHostInMatch)
             {
                 HostSync.Update(Time.unscaledDeltaTime);
+                Stats.Update(Time.unscaledDeltaTime);
             }
             else if (Session.IsClientInMatch)
             {
                 ClientSync.UpdateInterpolation(Time.unscaledDeltaTime);
+                Stats.Update(Time.unscaledDeltaTime);
             }
 
             General g = GeneralRef;
@@ -148,6 +153,7 @@ namespace CircleEmpiresMP.Plugin
                 HostSync.Reset();
                 ClientSync.Reset();
                 CmdHandler.Reset();
+                Stats.Reset();
             }
         }
 
@@ -171,6 +177,8 @@ namespace CircleEmpiresMP.Plugin
         public void SendClientCommand(ClientCommandPacket cmd)
         {
             if (!Session.IsClientInMatch || !Session.PeerConnected || cmd == null) return;
+            cmd.CmdSeq = ++_nextClientCmdSeq;
+            Stats.RecordClientCommandSent(cmd.CmdSeq);
             Transport.Send(PacketType.ClientCommand, cmd.ToBytes());
         }
 
@@ -238,6 +246,7 @@ namespace CircleEmpiresMP.Plugin
                 Session.ApplyingMatchStart = false;
                 Session.IsInMatch = true;
                 CmdHandler.Reset();
+                Stats.Reset();
 
                 MatchStartSnapshotPacket snap = MatchSync.BuildStartSnapshot(this, g);
                 HostSync.PrimeFromStartSnapshot(g, snap);
@@ -299,7 +308,9 @@ namespace CircleEmpiresMP.Plugin
 
                 Session.ApplyingMatchStart = false;
                 Session.IsInMatch = true;
+                _nextClientCmdSeq = 0;
                 ClientSync.Reset();
+                Stats.Reset();
 
                 LobbyUi.SetVisible(false);
                 Session.StatusText = "In match (" + AllianceRules.GetModeDisplayName(snap.Mode) + ")";
@@ -435,7 +446,11 @@ namespace CircleEmpiresMP.Plugin
                     case PacketType.WorldDeltaSnapshot:
                         if (Session.IsClientInMatch)
                         {
-                            ClientSync.ApplyWorldDelta(WorldDeltaSnapshotPacket.FromBytes(pkt.Payload));
+                            long t0 = Stopwatch.GetTimestamp();
+                            WorldDeltaSnapshotPacket dp = WorldDeltaSnapshotPacket.FromBytes(pkt.Payload);
+                            ClientSync.ApplyWorldDelta(dp);
+                            float applyMs = (float)((Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency);
+                            Stats.RecordClientSnapshotFrame(Time.unscaledTime, pkt.Payload != null ? pkt.Payload.Length : 0, applyMs, dp.LastProcessedCmdSeq);
                         }
                         break;
 

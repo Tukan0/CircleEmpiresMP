@@ -630,6 +630,7 @@ namespace CircleEmpiresMP.Protocol
         public uint Seq;
         public int LevelDuration;
         public bool IsPaused;
+        public uint LastProcessedCmdSeq;
         public List<ThingSpawnData> SpawnedThings = new List<ThingSpawnData>();
         public List<ThingDeltaData> UpdatedThings = new List<ThingDeltaData>();
         public List<uint> DestroyedNetIds = new List<uint>();
@@ -645,6 +646,7 @@ namespace CircleEmpiresMP.Protocol
                 bw.Write(Seq);
                 bw.Write(LevelDuration);
                 bw.Write(IsPaused);
+                bw.Write(LastProcessedCmdSeq);
 
                 bw.Write(SpawnedThings.Count);
                 for (int i = 0; i < SpawnedThings.Count; i++) SpawnedThings[i].Write(bw);
@@ -678,7 +680,8 @@ namespace CircleEmpiresMP.Protocol
                 {
                     Seq = br.ReadUInt32(),
                     LevelDuration = br.ReadInt32(),
-                    IsPaused = br.ReadBoolean()
+                    IsPaused = br.ReadBoolean(),
+                    LastProcessedCmdSeq = br.ReadUInt32()
                 };
 
                 int sp = br.ReadInt32();
@@ -709,6 +712,7 @@ namespace CircleEmpiresMP.Protocol
     public class ClientCommandPacket
     {
         public ClientCommandType CommandType;
+        public uint CmdSeq;
         public int X;
         public int Y;
         public int Int1; // Buy: thingTypeId | Move: attackMove | Action: buttonType | Pause: desiredPaused
@@ -722,6 +726,7 @@ namespace CircleEmpiresMP.Protocol
             return PacketFraming.Serialize(bw =>
             {
                 bw.Write((byte)CommandType);
+                bw.Write(CmdSeq);
                 bw.Write(X);
                 bw.Write(Y);
                 bw.Write(Int1);
@@ -741,6 +746,7 @@ namespace CircleEmpiresMP.Protocol
                 ClientCommandPacket p = new ClientCommandPacket
                 {
                     CommandType = (ClientCommandType)br.ReadByte(),
+                    CmdSeq = br.ReadUInt32(),
                     X = br.ReadInt32(),
                     Y = br.ReadInt32(),
                     Int1 = br.ReadInt32(),

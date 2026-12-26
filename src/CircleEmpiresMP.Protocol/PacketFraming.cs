@@ -28,18 +28,18 @@ namespace CircleEmpiresMP.Protocol
                 throw new IOException("Packet size out of range: " + totalLen);
             }
 
-            byte[] header = new byte[5];
-            header[0] = (byte)(totalLen & 0xFF);
-            header[1] = (byte)((totalLen >> 8) & 0xFF);
-            header[2] = (byte)((totalLen >> 16) & 0xFF);
-            header[3] = (byte)((totalLen >> 24) & 0xFF);
-            header[4] = (byte)type;
-
-            stream.Write(header, 0, 5);
+            byte[] frame = new byte[5 + payloadLen];
+            frame[0] = (byte)(totalLen & 0xFF);
+            frame[1] = (byte)((totalLen >> 8) & 0xFF);
+            frame[2] = (byte)((totalLen >> 16) & 0xFF);
+            frame[3] = (byte)((totalLen >> 24) & 0xFF);
+            frame[4] = (byte)type;
             if (payloadLen > 0)
             {
-                stream.Write(payload, 0, payloadLen);
+                Buffer.BlockCopy(payload, 0, frame, 5, payloadLen);
             }
+
+            stream.Write(frame, 0, frame.Length);
             stream.Flush();
         }
 

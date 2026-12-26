@@ -43,6 +43,7 @@ namespace CircleEmpiresMP.Plugin
         private readonly HashSet<int> _newlyRevealedCircles = new HashSet<int>();
 
         private float _snapshotAccum;
+        private float _timeSinceLastSend;
         private uint _seq;
         private bool _initialized;
 
@@ -65,6 +66,7 @@ namespace CircleEmpiresMP.Plugin
             _removedIds.Clear();
             _newlyRevealedCircles.Clear();
             _snapshotAccum = 0f;
+            _timeSinceLastSend = 0f;
             _seq = 0;
             _initialized = false;
         }
@@ -114,10 +116,18 @@ namespace CircleEmpiresMP.Plugin
             _initialized = true;
         }
 
-        public void QueueArrowEvent(ThingType tt, V2Int startPos, V2Int endPos)
+        public void QueueArrowEvent(ThingType tt, V2Int startPos, V2Int endPos, Circle startCircle = null, Circle endCircle = null)
         {
             if (!_initialized || tt == null || startPos == null || endPos == null) return;
             if (_pendingArrows.Count >= 50) return;
+
+            int sIdx = GetCircleIndex(startCircle);
+            int eIdx = GetCircleIndex(endCircle);
+            if (sIdx >= 0 && !FogTracker.IsVisible(sIdx) && (eIdx < 0 || !FogTracker.IsVisible(eIdx)))
+            {
+                return;
+            }
+
             _pendingArrows.Add(new ArrowVisualEvent
             {
                 ThingTypeId = tt.id,
@@ -133,7 +143,8 @@ namespace CircleEmpiresMP.Plugin
             if (!_initialized || attacker == null || attacker.permaId <= 0) return;
             if (_pendingAttacks.Count >= 60) return;
             int cIdx = GetCircleIndex(attacker.circle);
-            if (cIdx >= 0 && !FogTracker.IsVisible(cIdx)) return; // Only send attack visuals inside Client-visible circles
+            int tIdx = target != null ? GetCircleIndex(target.circle) : -1;
+            if (cIdx >= 0 && !FogTracker.IsVisible(cIdx) && (tIdx < 0 || !FogTracker.IsVisible(tIdx))) return;
             _pendingAttacks.Add(new AttackVisualEvent
             {
                 AttackerNetId = (uint)attacker.permaId,
@@ -143,7 +154,10 @@ namespace CircleEmpiresMP.Plugin
 
         public void ForceSendImmediate()
         {
-            _snapshotAccum = ProtocolConstants.SnapshotIntervalSeconds;
+            if (_timeSinceLastSend >= 0.016f)
+            {
+                _snapshotAccum = ProtocolConstants.SnapshotIntervalSeconds;
+            }
         }
 
         private int GetCircleIndex(Circle c)
@@ -168,24 +182,27 @@ namespace CircleEmpiresMP.Plugin
             if (g == null) return;
 
             _snapshotAccum += unscaledDt;
+            _timeSinceLastSend += unscaledDt;
             if (_snapshotAccum < ProtocolConstants.SnapshotIntervalSeconds) return;
-            int deltaMs = Mathf.RoundToInt(_snapshotAccum * 1000f);
+            int deltaMs = Mathf.RoundToInt(_timeSinceLastSend * 1000f);
             _snapshotAccum = 0f;
+            _timeSinceLastSend = 0f;
 
             FogTracker.Update(g, _mgr.Session.CurrentMode, _mgr.Session.ClientPlayerId, deltaMs);
 
             uint seq = ++_seq;
-            bool syncHiddenThisTick = (seq % 10 == 0); // 2 Hz updates for hidden Fog-of-War circles
 
             WorldDeltaSnapshotPacket pkt = new WorldDeltaSnapshotPacket
             {
                 Seq = seq,
                 LevelDuration = g.levelDuration,
-                IsPaused = g.isPaused > 0
+                IsPaused = g.isPaused > 0,
+                LastProcessedCmdSeq = _mgr.CmdHandler.LastProcessedCmdSeq
             };
 
             // 1. Circles first so we know which circles just became visible to Client
             _newlyRevealedCircles.Clear();
+            int visCircleCount = 0;
             if (_circleCache.Length != g.circles.Count)
             {
                 _circleCache = new CircleCache[g.circles.Count];
@@ -201,6 +218,7 @@ namespace CircleEmpiresMP.Plugin
                 if (c == null) continue;
                 int ownerId = c.owner != null ? c.owner.id : 0;
                 bool vis = FogTracker.IsVisible(i);
+                if (vis) visCircleCount++;
                 bool ever = FogTracker.IsEverDiscovered(i);
                 if (vis && !_circleCache[i].Visible)
                 {
@@ -219,7 +237,7 @@ namespace CircleEmpiresMP.Plugin
                 }
             }
 
-            // 2. Entities (full 20 Hz for visible circles, throttled 2 Hz for hidden circles)
+            // 2. Entities (full 20 Hz for visible circles; hidden FoW circles only send owner/circle transitions)
             _seenThisTick.Clear();
             for (int i = 0; i < g.allThings.Count; i++)
             {
@@ -242,41 +260,38 @@ namespace CircleEmpiresMP.Plugin
                     bool justRevealed = cIdx >= 0 && _newlyRevealedCircles.Contains(cIdx);
 
                     ushort mask = 0;
-                    if (justRevealed)
-                    {
-                        mask |= ThingDirtyFlags.Pos | ThingDirtyFlags.FacingAnim | ThingDirtyFlags.Hp;
-                    }
-                    else
-                    {
-                        if ((isVisible || syncHiddenThisTick) && (cur.X != prev.X || cur.Y != prev.Y))
-                        {
-                            mask |= ThingDirtyFlags.Pos;
-                        }
-                        if ((isVisible || syncHiddenThisTick) && (cur.FacingDir != prev.FacingDir || cur.AnimId != prev.AnimId))
-                        {
-                            mask |= ThingDirtyFlags.FacingAnim;
-                        }
-                    }
-
-                    if (cur.Hp != prev.Hp || cur.HpMax != prev.HpMax) mask |= ThingDirtyFlags.Hp;
-                    if (cur.Xp != prev.Xp || cur.XpMax != prev.XpMax) mask |= ThingDirtyFlags.Xp;
                     if (cur.PlayerId != prev.PlayerId) mask |= ThingDirtyFlags.PlayerId;
                     if (cur.CircleIdx != prev.CircleIdx) mask |= ThingDirtyFlags.CircleIdx;
-                    if (cur.StatusFlags != prev.StatusFlags) mask |= ThingDirtyFlags.Status;
-                    if (cur.CarryTypeId != prev.CarryTypeId || cur.CarryAmount != prev.CarryAmount) mask |= ThingDirtyFlags.Carry;
-                    if (cur.ExtraLives != prev.ExtraLives || cur.ResourceAmountTotal != prev.ResourceAmountTotal) mask |= ThingDirtyFlags.Extra;
+
+                    if (justRevealed)
+                    {
+                        mask |= ThingDirtyFlags.Pos | ThingDirtyFlags.FacingAnim | ThingDirtyFlags.Hp | ThingDirtyFlags.Xp | ThingDirtyFlags.Status | ThingDirtyFlags.Carry | ThingDirtyFlags.Extra;
+                    }
+                    else if (isVisible)
+                    {
+                        if (Mathf.Abs(cur.X - prev.X) >= 8 || Mathf.Abs(cur.Y - prev.Y) >= 8 || cur.AnimId != prev.AnimId)
+                        {
+                            if (cur.X != prev.X || cur.Y != prev.Y) mask |= ThingDirtyFlags.Pos;
+                        }
+                        if (cur.FacingDir != prev.FacingDir || cur.AnimId != prev.AnimId) mask |= ThingDirtyFlags.FacingAnim;
+                        if (cur.Hp != prev.Hp || cur.HpMax != prev.HpMax) mask |= ThingDirtyFlags.Hp;
+                        if (cur.Xp != prev.Xp || cur.XpMax != prev.XpMax) mask |= ThingDirtyFlags.Xp;
+                        if (cur.StatusFlags != prev.StatusFlags) mask |= ThingDirtyFlags.Status;
+                        if (cur.CarryTypeId != prev.CarryTypeId || cur.CarryAmount != prev.CarryAmount) mask |= ThingDirtyFlags.Carry;
+                        if (cur.ExtraLives != prev.ExtraLives || cur.ResourceAmountTotal != prev.ResourceAmountTotal) mask |= ThingDirtyFlags.Extra;
+                    }
 
                     if (mask != 0)
                     {
                         if ((mask & ThingDirtyFlags.Pos) != 0) { prev.X = cur.X; prev.Y = cur.Y; }
                         if ((mask & ThingDirtyFlags.FacingAnim) != 0) { prev.FacingDir = cur.FacingDir; prev.AnimId = cur.AnimId; }
-                        prev.Hp = cur.Hp; prev.HpMax = cur.HpMax;
-                        prev.Xp = cur.Xp; prev.XpMax = cur.XpMax;
-                        prev.PlayerId = cur.PlayerId;
-                        prev.CircleIdx = cur.CircleIdx;
-                        prev.StatusFlags = cur.StatusFlags;
-                        prev.CarryTypeId = cur.CarryTypeId; prev.CarryAmount = cur.CarryAmount;
-                        prev.ExtraLives = cur.ExtraLives; prev.ResourceAmountTotal = cur.ResourceAmountTotal;
+                        if ((mask & ThingDirtyFlags.Hp) != 0) { prev.Hp = cur.Hp; prev.HpMax = cur.HpMax; }
+                        if ((mask & ThingDirtyFlags.Xp) != 0) { prev.Xp = cur.Xp; prev.XpMax = cur.XpMax; }
+                        if ((mask & ThingDirtyFlags.PlayerId) != 0) { prev.PlayerId = cur.PlayerId; }
+                        if ((mask & ThingDirtyFlags.CircleIdx) != 0) { prev.CircleIdx = cur.CircleIdx; }
+                        if ((mask & ThingDirtyFlags.Status) != 0) { prev.StatusFlags = cur.StatusFlags; }
+                        if ((mask & ThingDirtyFlags.Carry) != 0) { prev.CarryTypeId = cur.CarryTypeId; prev.CarryAmount = cur.CarryAmount; }
+                        if ((mask & ThingDirtyFlags.Extra) != 0) { prev.ExtraLives = cur.ExtraLives; prev.ResourceAmountTotal = cur.ResourceAmountTotal; }
                         _thingCache[netId] = prev;
 
                         pkt.UpdatedThings.Add(new ThingDeltaData
@@ -317,15 +332,15 @@ namespace CircleEmpiresMP.Plugin
                 pkt.DestroyedNetIds.Add(_removedIds[i]);
             }
 
-            // 3. Client Economy
+            // 3. Client Economy (compact delta: omit unchanged tech/lock/build bitmaps)
             int cid = _mgr.Session.ClientPlayerId;
             if (cid >= 0 && cid < g.players.Count && g.players[cid] != null)
             {
                 PlayerEconomyData curEco = BuildEconomyData(g.players[cid]);
                 if (!EcoEqual(_ecoCache, curEco))
                 {
+                    pkt.ClientEconomy = BuildEconomyDelta(_ecoCache, curEco);
                     _ecoCache = CloneEco(curEco);
-                    pkt.ClientEconomy = curEco;
                 }
             }
 
@@ -341,7 +356,12 @@ namespace CircleEmpiresMP.Plugin
                 _pendingAttacks.Clear();
             }
 
-            _mgr.Transport.Send(PacketType.WorldDeltaSnapshot, pkt.ToBytes());
+            byte[] payload = pkt.ToBytes();
+            _mgr.Transport.Send(PacketType.WorldDeltaSnapshot, payload);
+            if (_mgr.Stats != null)
+            {
+                _mgr.Stats.RecordHostSnapshot(payload.Length, pkt.UpdatedThings.Count, pkt.SpawnedThings.Count, pkt.DestroyedNetIds.Count, visCircleCount, g.circles.Count, pkt.Arrows.Count, pkt.Attacks.Count);
+            }
         }
 
         private static ThingCache BuildThingCache(General g, Thing t, int circleIdx)
@@ -437,6 +457,21 @@ namespace CircleEmpiresMP.Plugin
                 TechLocked = (int[])src.TechLocked.Clone(),
                 ThingLocked = (int[])src.ThingLocked.Clone(),
                 ThingBuilt = (int[])src.ThingBuilt.Clone()
+            };
+        }
+
+        private static PlayerEconomyData BuildEconomyDelta(PlayerEconomyData prev, PlayerEconomyData cur)
+        {
+            if (prev == null) return cur;
+            return new PlayerEconomyData
+            {
+                PlayerId = cur.PlayerId,
+                Resources = cur.Resources,
+                ResourcesHarvestedEver = cur.ResourcesHarvestedEver,
+                TechResearched = ArraysEqual(prev.TechResearched, cur.TechResearched) ? new int[0] : cur.TechResearched,
+                TechLocked = ArraysEqual(prev.TechLocked, cur.TechLocked) ? new int[0] : cur.TechLocked,
+                ThingLocked = ArraysEqual(prev.ThingLocked, cur.ThingLocked) ? new int[0] : cur.ThingLocked,
+                ThingBuilt = ArraysEqual(prev.ThingBuilt, cur.ThingBuilt) ? new int[0] : cur.ThingBuilt
             };
         }
 

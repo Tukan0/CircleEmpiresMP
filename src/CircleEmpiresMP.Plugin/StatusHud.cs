@@ -18,8 +18,8 @@ namespace CircleEmpiresMP.Plugin
             SessionState s = _mgr.Session;
             if (!s.IsInMatch && string.IsNullOrEmpty(s.DisconnectReason)) return;
 
-            float width = _collapsed ? 150f : 270f;
-            float height = _collapsed ? 26f : (string.IsNullOrEmpty(s.DisconnectReason) ? 86f : 108f);
+            float width = _collapsed ? 155f : 295f;
+            float height = _collapsed ? 26f : (string.IsNullOrEmpty(s.DisconnectReason) ? 104f : 126f);
             Rect rect = new Rect(Screen.width - width - 10f, 10f, width, height);
 
             GUI.Box(rect, "");
@@ -39,6 +39,27 @@ namespace CircleEmpiresMP.Plugin
                 General g = _mgr.GeneralRef;
                 string paused = (g != null && g.isPaused > 0) ? " | PAUSED" : "";
                 GUILayout.Label("Encje: " + _mgr.Registry.Count + paused + " | [F8] Lobby");
+
+                NetStats st = _mgr.Stats;
+                if (st != null && s.IsInMatch)
+                {
+                    if (s.IsClientInMatch)
+                    {
+                        int worstMs = Mathf.Max(s.PingMs, st.LastCmdRttMs);
+                        if (worstMs > 200) GUI.color = new Color(1f, 0.45f, 0.45f);
+                        else if (worstMs > 100) GUI.color = new Color(1f, 0.9f, 0.4f);
+                        GUILayout.Label("Cmd: " + st.LastCmdRttMs + "ms | Jit: " + st.JitterMs + "ms | " + st.RxKBps.ToString("F1") + "KB/s | " + st.Fps + " FPS");
+                        GUI.color = Color.white;
+                    }
+                    else if (s.IsHostInMatch)
+                    {
+                        int outQ = _mgr.Transport != null ? _mgr.Transport.OutgoingQueueCount : 0;
+                        if (outQ > 4) GUI.color = new Color(1f, 0.9f, 0.4f);
+                        GUILayout.Label("TX: " + st.TxKBps.ToString("F1") + "KB/s | Upd: " + st.AvgUpdatedPerTick + " | Q: " + outQ + " | " + st.Fps + " FPS");
+                        GUI.color = Color.white;
+                    }
+                }
+
                 if (!string.IsNullOrEmpty(s.DisconnectReason))
                 {
                     GUI.color = new Color(1f, 0.5f, 0.5f);

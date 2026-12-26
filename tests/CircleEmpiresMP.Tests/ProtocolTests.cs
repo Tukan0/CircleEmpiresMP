@@ -139,11 +139,14 @@ namespace CircleEmpiresMP.Tests
             Assert.Single(startRt.InitialThings);
             Assert.Equal(200, startRt.ClientEconomy.Resources[1]);
 
+            Assert.Equal(3, ProtocolConstants.ProtocolVersion);
+
             var delta = new WorldDeltaSnapshotPacket
             {
                 Seq = 77,
                 LevelDuration = 5432,
-                IsPaused = true
+                IsPaused = true,
+                LastProcessedCmdSeq = 19
             };
             delta.UpdatedThings.Add(new ThingDeltaData
             {
@@ -162,6 +165,7 @@ namespace CircleEmpiresMP.Tests
             var deltaRt = WorldDeltaSnapshotPacket.FromBytes(delta.ToBytes());
             Assert.Equal(77u, deltaRt.Seq);
             Assert.True(deltaRt.IsPaused);
+            Assert.Equal(19u, deltaRt.LastProcessedCmdSeq);
             Assert.Single(deltaRt.UpdatedThings);
             Assert.Equal(555, deltaRt.UpdatedThings[0].X);
             Assert.Equal(123, deltaRt.UpdatedThings[0].Hp);
@@ -176,6 +180,7 @@ namespace CircleEmpiresMP.Tests
             var cmd = ClientCommandPacket.FromBytes(new ClientCommandPacket
             {
                 CommandType = ClientCommandType.Move,
+                CmdSeq = 33,
                 X = 1234,
                 Y = 5678,
                 Int1 = 1,
@@ -185,6 +190,7 @@ namespace CircleEmpiresMP.Tests
                 SelectedNetIds = new uint[] { 10, 11, 12 }
             }.ToBytes());
             Assert.Equal(ClientCommandType.Move, cmd.CommandType);
+            Assert.Equal(33u, cmd.CmdSeq);
             Assert.Equal(new uint[] { 10, 11, 12 }, cmd.SelectedNetIds);
 
             var end = MatchEndPacket.FromBytes(new MatchEndPacket { Result = 1, Message = "GG" }.ToBytes());

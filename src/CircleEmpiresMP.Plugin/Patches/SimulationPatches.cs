@@ -9,24 +9,14 @@ namespace CircleEmpiresMP.Plugin.Patches
 {
     internal static class ThingPrivateMethods
     {
-        private static readonly MethodInfo MiUpdateSprite = AccessTools.Method(typeof(Thing), "UpdateSpriteRendererWithFreezeAndPoison");
-        private static readonly MethodInfo MiDoubleClick = AccessTools.Method(typeof(Thing), "DoubleClicksOnThis");
-        private static readonly MethodInfo MiMouseOver = AccessTools.Method(typeof(Thing), "MouseOverActions");
-        private static readonly MethodInfo MiMouseMove = AccessTools.Method(typeof(Thing), "MouseMovement");
-        private static readonly MethodInfo MiTweenVisuals = AccessTools.Method(typeof(Thing), "TweenVisuals");
-        private static readonly MethodInfo MiHover = AccessTools.Method(typeof(Thing), "UpdateHoverStatus");
-        private static readonly MethodInfo MiUpdateAttackSprite = AccessTools.Method(typeof(Thing), "UpdateSpriteWithAttackAnim", new[] { typeof(int) });
-
         public static void InvokeClientPresentation(Thing t, bool isPaused)
         {
+            if (t.circle == null || t.circle.isVisible == 0) return;
             t.UpdateVisibilityToCamera();
-            if (MiUpdateSprite != null) MiUpdateSprite.Invoke(t, null);
+            if (t.visibleToCamera == 0) return;
+            GameReflect.UpdateSpriteFreezePoison(t);
             if (isPaused) return;
-            if (MiDoubleClick != null) MiDoubleClick.Invoke(t, null);
-            if (MiMouseOver != null) MiMouseOver.Invoke(t, null);
-            if (MiMouseMove != null) MiMouseMove.Invoke(t, null);
-            if (MiTweenVisuals != null) MiTweenVisuals.Invoke(t, null);
-            if (MiHover != null) MiHover.Invoke(t, null);
+            GameReflect.InvokeClientUiHooks(t);
 
             // Ensure animation timer multiplier is initialized on Client (vanilla CustomUpdate skips this line!)
             int freeze = t.freezeFactor > 0 ? t.freezeFactor : 1000;
@@ -35,7 +25,7 @@ namespace CircleEmpiresMP.Plugin.Patches
             if (t.manualAnimation == "attacking" && t.thingType != null && t.thingType.spritesAttacking != null && t.thingType.spritesAttacking.Count > 0)
             {
                 int oldFrame = t.manualAnimationFrame;
-                int dTimeMs = (t.general != null && t.general.dTime > 0) ? t.general.dTime : Mathf.RoundToInt(Time.deltaTime * 1000f);
+                int dTimeMs = (t.general != null && t.general.dTime > 0) ? t.general.dTime : Mathf.Max(1, Mathf.RoundToInt(Time.deltaTime * 1000f));
                 t.timeBeforeNextFrame -= dTimeMs * t.coolDownMultiplier / 1000;
                 if (t.timeBeforeNextFrame <= 0)
                 {
@@ -44,7 +34,7 @@ namespace CircleEmpiresMP.Plugin.Patches
                         t.manualAnimationFrame++;
                         if (t.thingType.attackAnimationFrameDurations != null && t.manualAnimationFrame < t.thingType.attackAnimationFrameDurations.Count)
                         {
-                            t.timeBeforeNextFrame += Mathf.Max(20, t.thingType.attackAnimationFrameDurations[t.manualAnimationFrame]);
+                            t.timeBeforeNextFrame = Mathf.Clamp(t.thingType.attackAnimationFrameDurations[t.manualAnimationFrame], 25, 220);
                         }
                         else
                         {
@@ -58,7 +48,8 @@ namespace CircleEmpiresMP.Plugin.Patches
                         return;
                     }
                 }
-                if (MiUpdateAttackSprite != null) MiUpdateAttackSprite.Invoke(t, new object[] { oldFrame });
+                GameReflect.UpdateAttackSprite(t, oldFrame);
+                GameReflect.UpdateAnimator(t);
                 return;
             }
 
@@ -239,14 +230,20 @@ namespace CircleEmpiresMP.Plugin.Patches
     [HarmonyPatch(typeof(GenerateMap), "CreateArrow")]
     public static class GenerateMapCreateArrowPatch
     {
-        private static void Postfix(V2Int currentPos, ThingType thingType, Thing targetThing, int offX, int offY, V2Int customTargetPos)
+        private static void Postfix(Arrow __result, V2Int currentPos, ThingType thingType, Circle circle, Thing targetThing, int offX, int offY, V2Int customTargetPos)
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
             if (mgr == null || !mgr.Session.IsHostInMatch) return;
             if (thingType == null || currentPos == null) return;
-            V2Int start = new V2Int(currentPos.x + offX, currentPos.y + offY);
-            V2Int end = customTargetPos ?? (targetThing != null ? targetThing.currentPos : start);
-            mgr.HostSync.QueueArrowEvent(thingType, start, end);
+            V2Int start = (__result != null && __result.startPos != null) ? __result.startPos : new V2Int(currentPos.x + offX, currentPos.y + offY);
+            V2Int end = (__result != null && __result.targetPos != null) ? __result.targetPos : (customTargetPos ?? (targetThing != null ? targetThing.currentPos : start));
+            Circle startCircle = (__result != null && __result.circle != null) ? __result.circle : circle;
+            Circle endCircle = targetThing != null ? targetThing.circle : null;
+            if (endCircle == null && mgr.GeneralRef != null && end != null)
+            {
+                endCircle = mgr.GeneralRef.CircleWithPoint(end.x, end.y, 0) ?? mgr.GeneralRef.ClosestCircleToPoint(end.x, end.y);
+            }
+            mgr.HostSync.QueueArrowEvent(thingType, start, end, startCircle, endCircle);
         }
     }
 
@@ -502,10 +499,14 @@ namespace CircleEmpiresMP.Plugin.Patches
     [HarmonyPatch(typeof(Arrow), "CustomUpdate")]
     public static class ArrowCustomUpdatePatch
     {
-        private static bool Prefix()
+        private static bool Prefix(Arrow __instance)
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
-            if (mgr != null && mgr.Session.IsClientInMatch) return false;
+            if (mgr != null && mgr.Session.IsClientInMatch)
+            {
+                // Allow spinning axes & pulsing magic orbs while unpaused
+                return __instance != null && __instance.general != null && __instance.general.isPaused == 0;
+            }
             return true;
         }
     }
@@ -518,6 +519,7 @@ namespace CircleEmpiresMP.Plugin.Patches
             MultiplayerManager mgr = MultiplayerManager.Instance;
             if (mgr == null || !mgr.Session.IsClientInMatch) return true;
             if (__instance == null) return false;
+            if (__instance.general != null && __instance.general.isPaused != 0) return false;
 
             // Cosmetic-only flight on Client — NEVER calls HitTargetPoint or deals damage
             if (__instance.targetPos == null || __instance.currentPos == null)
@@ -526,25 +528,70 @@ namespace CircleEmpiresMP.Plugin.Patches
                 UnityEngine.Object.Destroy(__instance.gameObject);
                 return false;
             }
-            int speed = Mathf.Max(200, __instance.realSpeed > 0 ? __instance.realSpeed : 350);
-            int step = Mathf.Max(40, Mathf.RoundToInt(speed * Time.deltaTime * 60f));
+            int speed = Mathf.Max(150, __instance.realSpeed > 0 ? __instance.realSpeed : 350);
+            int dTimeMs = (__instance.general != null && __instance.general.dTime > 0) ? __instance.general.dTime : Mathf.Max(1, Mathf.RoundToInt(Time.deltaTime * 1000f));
+            int step = Mathf.Max(20, speed * dTimeMs * 60 / 1000);
             int dist = V2Int.Distance(__instance.currentPos, __instance.targetPos);
             if (dist <= step)
             {
-                if (__instance.thingType != null && __instance.thingType.splashRadius > 0 && __instance.circle != null && __instance.circle.isVisible > 0 && __instance.general != null && __instance.general.generateMap != null)
+                Circle endCircle = __instance.circle;
+                if (__instance.general != null)
                 {
-                    __instance.general.generateMap.CreateSplashEffect(__instance.targetPos.x, __instance.targetPos.y, __instance.thingType);
+                    Circle lookup = __instance.general.CircleWithPoint(__instance.targetPos.x, __instance.targetPos.y, 0);
+                    if (lookup != null) endCircle = lookup;
+                }
+                GameReflect.SetArrowPos(__instance, __instance.targetPos.x, __instance.targetPos.y);
+                bool vis = endCircle != null && endCircle.isVisible > 0;
+                if (vis && __instance.thingType != null && __instance.general != null)
+                {
+                    if (__instance.thingType.splashRadius > 0 && __instance.thingType.lineAttackRadius <= 0)
+                    {
+                        if (__instance.general.generateMap != null)
+                        {
+                            __instance.general.generateMap.CreateSplashEffect(__instance.targetPos.x, __instance.targetPos.y, __instance.thingType);
+                        }
+                        if (__instance.general.manageSound != null)
+                        {
+                            if (__instance.thingType.freezeDuration > 0)
+                                __instance.general.manageSound.PlaySoundInWorldRandom(__instance.general.manageSound.magicHitFreeze, __instance.targetPos);
+                            else
+                                __instance.general.manageSound.PlaySoundInWorldRandom(__instance.general.manageSound.explosionSounds, __instance.targetPos);
+                        }
+                    }
+                    else if (__instance.thingType.arrowSprite != null && __instance.general.generateMap != null && __instance.visual != null)
+                    {
+                        __instance.general.generateMap.CreateDeadArrow(__instance.currentPos.x, __instance.currentPos.y, __instance.visual.transform.rotation, endCircle, __instance.thingType);
+                    }
+                }
+                if (__instance.droppableParticles != null && endCircle != null)
+                {
+                    __instance.droppableParticles.Drop(__instance.currentPos, endCircle);
                 }
                 if (__instance.general != null) __instance.general.arrows.Remove(__instance);
                 UnityEngine.Object.Destroy(__instance.gameObject);
                 return false;
             }
-            int nx = __instance.currentPos.x + (__instance.targetPos.x - __instance.currentPos.x) * step / dist;
-            int ny = __instance.currentPos.y + (__instance.targetPos.y - __instance.currentPos.y) * step / dist;
-            GameReflect.SetArrowPos(__instance, new V2Int(nx, ny));
-            if (__instance.visual != null)
+            int dx = __instance.targetPos.x - __instance.currentPos.x;
+            int dy = __instance.targetPos.y - __instance.currentPos.y;
+            int nx = __instance.currentPos.x + dx * step / dist;
+            int ny = __instance.currentPos.y + dy * step / dist;
+            GameReflect.SetArrowPos(__instance, nx, ny);
+            if (__instance.general != null)
             {
-                float ang = Mathf.Atan2(__instance.targetPos.y - __instance.currentPos.y, __instance.targetPos.x - __instance.currentPos.x) * Mathf.Rad2Deg;
+                Circle curCircle = __instance.general.CircleWithPoint(nx, ny, 0);
+                if (curCircle != null)
+                {
+                    __instance.circle = curCircle;
+                    if (__instance.visual != null)
+                    {
+                        bool shouldShow = curCircle.isVisible > 0;
+                        if (__instance.visual.activeSelf != shouldShow) __instance.visual.SetActive(shouldShow);
+                    }
+                }
+            }
+            if (__instance.visual != null && (__instance.thingType == null || __instance.thingType.arrowRotateSpeed == -1f))
+            {
+                float ang = Mathf.Atan2(dy, dx) * Mathf.Rad2Deg;
                 __instance.visual.transform.rotation = Quaternion.Euler(0f, 0f, ang);
             }
             return false;
