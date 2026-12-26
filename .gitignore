@@ -14,3 +14,7 @@ scratch_test/
 *.suo
 *.cache
 *.log
+
+# Local developer overrides & machine-specific backups
+Directory.Build.user.props
+game_files_backup.txt

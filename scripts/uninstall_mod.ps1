@@ -1,6 +1,7 @@
 param(
-    [string]$GameDir = "F:\GOG Galaxy\Games\Circle Empires",
-    [string]$BackupList = "d:\AI\CircleEmpiresMP\game_files_backup.txt",
+    [Parameter(Mandatory = $true)]
+    [string]$GameDir,
+    [string]$BackupList = "",
     [switch]$WhatIf
 )
 
@@ -9,15 +10,24 @@ $ErrorActionPreference = "Stop"
 if (-not (Test-Path $GameDir)) {
     throw "Game directory not found: $GameDir"
 }
-if (-not (Test-Path $BackupList)) {
-    throw "Backup inventory file not found: $BackupList"
+
+if ([string]::IsNullOrWhiteSpace($BackupList)) {
+    $defaultBackup = Join-Path (Split-Path -Parent $PSScriptRoot) "game_files_backup.txt"
+    if (Test-Path $defaultBackup) {
+        $BackupList = $defaultBackup
+    }
 }
 
 $originalFiles = @{}
-foreach ($line in (Get-Content $BackupList)) {
-    if ($line.Trim().Length -gt 0) {
-        $rel = ($line -split "`t")[0].Replace('/', '\').ToLowerInvariant()
-        $originalFiles[$rel] = $true
+if (-not [string]::IsNullOrWhiteSpace($BackupList)) {
+    if (-not (Test-Path $BackupList)) {
+        throw "Backup inventory file not found: $BackupList"
+    }
+    foreach ($line in (Get-Content $BackupList)) {
+        if ($line.Trim().Length -gt 0) {
+            $rel = ($line -split "`t")[0].Replace('/', '\').ToLowerInvariant()
+            $originalFiles[$rel] = $true
+        }
     }
 }
 
@@ -31,7 +41,11 @@ $modRoots = @(
 
 Write-Host "=== Circle Empires MP Mod Uninstaller ==="
 Write-Host "GameDir : $GameDir"
-Write-Host "Backup  : $BackupList ($($originalFiles.Count) original files protected)"
+if (-not [string]::IsNullOrWhiteSpace($BackupList)) {
+    Write-Host "Backup  : $BackupList ($($originalFiles.Count) original files protected)"
+} else {
+    Write-Host "Backup  : (none; only known BepInEx/mod paths will be removed)"
+}
 Write-Host "Mode    : $(if ($WhatIf) { 'DRY-RUN (-WhatIf)' } else { 'LIVE DELETE' })"
 Write-Host ""
 

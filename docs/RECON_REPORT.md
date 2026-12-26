@@ -1,9 +1,9 @@
 # Circle Empires Multiplayer Mod — Phase 1 Reconnaissance Report
 
 **Date:** 2026-12-26  
-**Game Path:** `F:\GOG Galaxy\Games\Circle Empires` (read-only during Phase 1; 0 files modified)  
-**Original File Inventory Backup:** `d:\AI\CircleEmpiresMP\game_files_backup.txt` (198 files)  
-**Decompiled Source:** `d:\AI\CircleEmpiresMP\decompiled\Assembly-CSharp\` (123 `.cs` files)
+**Game Path:** `<GameDir>` (read-only during Phase 1; 0 files modified)  
+**Original File Inventory Backup:** `game_files_backup.txt` (198 files)  
+**Decompiled Source:** `decompiled/Assembly-CSharp/` (123 `.cs` files)
 
 ---
 
@@ -221,7 +221,7 @@ Circle Empires **already has a partially built deterministic lockstep multiplaye
 ---
 
 ## 7. Verification Status of Phase 1
-- `d:\AI\CircleEmpiresMP\game_files_backup.txt` created (198 files).
-- `d:\AI\CircleEmpiresMP\decompiled\Assembly-CSharp\` populated (123 `.cs` files).
-- `F:\GOG Galaxy\Games\Circle Empires` remains 100% unmodified.
+- `game_files_backup.txt` created (198 files).
+- `decompiled/Assembly-CSharp/` populated (123 `.cs` files).
+- `<GameDir>` remains 100% unmodified.
 - All 4 parallel modules analyzed with exact class, method, field names, and line numbers.

@@ -141,19 +141,21 @@ function Find-GameDirectory {
         } catch {}
     }
 
-    # 3. Common paths
-    $common = @(
-        "F:\GOG Galaxy\Games\Circle Empires",
-        "C:\GOG Games\Circle Empires",
-        "C:\Program Files (x86)\GOG Galaxy\Games\Circle Empires",
-        "C:\Program Files\GOG Galaxy\Games\Circle Empires",
-        "D:\GOG Galaxy\Games\Circle Empires",
-        "D:\Games\Circle Empires",
-        "E:\GOG Galaxy\Games\Circle Empires",
-        "C:\Program Files (x86)\Steam\steamapps\common\Circle Empires",
-        "D:\SteamLibrary\steamapps\common\Circle Empires"
+    # 3. Common paths across standard Windows drives
+    $relPaths = @(
+        "GOG Games\Circle Empires",
+        "GOG Galaxy\Games\Circle Empires",
+        "Games\Circle Empires",
+        "SteamLibrary\steamapps\common\Circle Empires"
     )
-    foreach ($c in $common) { $candidates.Add($c) }
+    $candidates.Add("C:\Program Files (x86)\GOG Galaxy\Games\Circle Empires")
+    $candidates.Add("C:\Program Files\GOG Galaxy\Games\Circle Empires")
+    $candidates.Add("C:\Program Files (x86)\Steam\steamapps\common\Circle Empires")
+    foreach ($drv in @("C", "D", "E", "F", "G")) {
+        foreach ($rel in $relPaths) {
+            $candidates.Add("${drv}:\$rel")
+        }
+    }
 
     foreach ($dir in $candidates) {
         if (Test-ValidGameDir $dir) { return $dir }

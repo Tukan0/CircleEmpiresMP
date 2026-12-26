@@ -6,7 +6,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Root = "d:\AI\CircleEmpiresMP"
+$Root = Split-Path -Parent $PSScriptRoot
 $CleanVer = $Version.TrimStart('v', 'V')
 
 Write-Host "=== Publishing CircleEmpiresMP v$CleanVer ==="
