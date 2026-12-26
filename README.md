@@ -3,6 +3,7 @@
 Host-authoritative LAN & Direct IP multiplayer mod for **Circle Empires** (Unity `2018.3`, x86, Mono `.NET 3.5`), built with **BepInEx 5 (x86)** and **Harmony**.
 
 [![Latest Release](https://img.shields.io/github/v/release/Tukan0/CircleEmpiresMP)](https://github.com/Tukan0/CircleEmpiresMP/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
 ![Framework](https://img.shields.io/badge/framework-BepInEx%205%20(x86)%20%2B%20Harmony-blueviolet)
 ![Default Port](https://img.shields.io/badge/port-TCP%2025565-2ea44f)
@@ -116,3 +117,15 @@ You can launch two game instances side by side with optional flags:
 - **Client cannot connect:** Confirm Host clicked **Start Hosting**, both players use the exact same mod version, and `TCP 25565` is allowed in Windows Firewall.
 - **Playing over the internet:** Use the Host's virtual LAN IP (Radmin VPN / ZeroTier) rather than `127.0.0.1` or a public router IP without port forwarding.
 - **Checking logs:** Runtime diagnostics are written to `<GameDir>/BepInEx/LogOutput.log`.
+
+---
+
+## License, Third-Party Notices & Disclaimer
+
+- **License:** The source code of **CircleEmpiresMP** is licensed under the [MIT License](LICENSE).
+- **Third-Party Components:** The distributed installer package bundles the unmodified upstream archive `BepInEx_win_x86_5.4.23.2.zip`, containing:
+  - **BepInEx 5.4.23.2** (`LGPL-2.1`) — source code: https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.2
+  - **UnityDoorstop** (`LGPL-2.1`) — source code: https://github.com/NeighTools/UnityDoorstop
+  - **HarmonyX**, **MonoMod**, and **Mono.Cecil** (`MIT`)
+  - Full copyright notices and verbatim license texts are included in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) (and bundled inside the installer ZIP).
+- **Disclaimer:** This is an unofficial fan-made modification and is **not** affiliated with, endorsed by, or sponsored by Luminous or Iceberg Interactive. *Circle Empires* and all related trademarks, names, and assets belong to their respective owners. A legitimate copy of the game is required to use this mod. No original game files, assets, or binaries are distributed in this repository or its releases.

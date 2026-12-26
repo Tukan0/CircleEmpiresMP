@@ -89,6 +89,8 @@ Copy-Item (Join-Path $Root "installer\install_gui.ps1") $StageDir -Force
 Copy-Item (Join-Path $Root "installer\Install_CircleEmpiresMP.bat") $StageDir -Force
 Copy-Item (Join-Path $Root "installer\Uninstall_CircleEmpiresMP.bat") $StageDir -Force
 Copy-Item (Join-Path $Root "README.md") (Join-Path $StageDir "README.txt") -Force
+Copy-Item (Join-Path $Root "LICENSE") (Join-Path $StageDir "LICENSE.txt") -Force
+Copy-Item (Join-Path $Root "THIRD_PARTY_LICENSES.txt") (Join-Path $StageDir "THIRD_PARTY_LICENSES.txt") -Force
 
 Copy-Item $BepZipSrc (Join-Path $PayloadDir "BepInEx_win_x86_5.4.23.2.zip") -Force
 Copy-Item $BepCfgSrc (Join-Path $PayloadDir "BepInEx.cfg") -Force

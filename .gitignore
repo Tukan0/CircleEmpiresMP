@@ -18,3 +18,4 @@ scratch_test/
 # Local developer overrides & machine-specific backups
 Directory.Build.user.props
 game_files_backup.txt
+docs/RECON_REPORT.md

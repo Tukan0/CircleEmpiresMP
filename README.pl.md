@@ -3,6 +3,7 @@
 Mod multiplayer (LAN / bezpośrednie IP) z autorytatywnym modelem **Host–Klient** do gry **Circle Empires** (Unity `2018.3`, x86, Mono `.NET 3.5`), zbudowany w oparciu o **BepInEx 5 (x86)** i **Harmony**.
 
 [![Najnowsze wydanie](https://img.shields.io/github/v/release/Tukan0/CircleEmpiresMP)](https://github.com/Tukan0/CircleEmpiresMP/releases/latest)
+[![Licencja: MIT](https://img.shields.io/badge/licencja-MIT-blue.svg)](LICENSE)
 ![Platforma](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
 ![Framework](https://img.shields.io/badge/framework-BepInEx%205%20(x86)%20%2B%20Harmony-blueviolet)
 ![Domyślny port](https://img.shields.io/badge/port-TCP%2025565-2ea44f)
@@ -116,3 +117,15 @@ Do uruchomienia dwóch instancji gry obok siebie możesz użyć opcjonalnych fla
 - **Klient nie może się połączyć:** upewnij się, że Host kliknął **Start Hosting**, obie strony mają dokładnie tę samą wersję moda, a port `TCP 25565` jest odblokowany w zaporze Windows.
 - **Gra przez internet:** użyj IP Hosta z sieci wirtualnej (Radmin VPN / ZeroTier), zamiast `127.0.0.1` lub publicznego IP bez przekierowania portów.
 - **Logi diagnostyczne:** szczegóły działania moda zapisywane są w `<FolderGry>/BepInEx/LogOutput.log`.
+
+---
+
+## Licencja, komponenty firm trzecich i zastrzeżenie prawne
+
+- **Licencja:** kod źródłowy **CircleEmpiresMP** jest udostępniany na licencji [MIT License](LICENSE).
+- **Komponenty firm trzecich:** paczka instalatora dołącza niezmodyfikowane oryginalne archiwum `BepInEx_win_x86_5.4.23.2.zip`, zawierające:
+  - **BepInEx 5.4.23.2** (`LGPL-2.1`) — kod źródłowy: https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.2
+  - **UnityDoorstop** (`LGPL-2.1`) — kod źródłowy: https://github.com/NeighTools/UnityDoorstop
+  - **HarmonyX**, **MonoMod** oraz **Mono.Cecil** (`MIT`)
+  - Pełne notki praw autorskich i oryginalne teksty licencji znajdują się w pliku [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) (oraz wewnątrz archiwum ZIP instalatora).
+- **Zastrzeżenie prawne:** to jest nieoficjalny mod fanowski — **nie** jest powiązany z twórcami ani wydawcą gry (*Luminous* / *Iceberg Interactive*), ani przez nich wspierany. *Circle Empires* oraz wszelkie powiązane znaki towarowe, nazwy i zasoby należą do ich właścicieli. Do korzystania z moda wymagana jest legalna kopia gry. Repozytorium ani wydania nie zawierają oryginalnych plików ani zasobów gry.
