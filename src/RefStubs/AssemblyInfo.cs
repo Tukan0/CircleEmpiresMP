@@ -1,0 +1,27 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using UnityEngine;
+
+[assembly: AssemblyVersion("0.0.0.0")]
+[assembly: TypeForwardedTo(typeof(MonoBehaviour))]
+[assembly: TypeForwardedTo(typeof(Behaviour))]
+[assembly: TypeForwardedTo(typeof(Component))]
+[assembly: TypeForwardedTo(typeof(GameObject))]
+[assembly: TypeForwardedTo(typeof(Object))]
+[assembly: TypeForwardedTo(typeof(Transform))]
+[assembly: TypeForwardedTo(typeof(Vector2))]
+[assembly: TypeForwardedTo(typeof(Vector3))]
+[assembly: TypeForwardedTo(typeof(Color))]
+[assembly: TypeForwardedTo(typeof(Color32))]
+[assembly: TypeForwardedTo(typeof(Rect))]
+[assembly: TypeForwardedTo(typeof(Quaternion))]
+[assembly: TypeForwardedTo(typeof(Sprite))]
+[assembly: TypeForwardedTo(typeof(SpriteRenderer))]
+[assembly: TypeForwardedTo(typeof(Time))]
+[assembly: TypeForwardedTo(typeof(Debug))]
+[assembly: TypeForwardedTo(typeof(Application))]
+[assembly: TypeForwardedTo(typeof(Screen))]
+[assembly: TypeForwardedTo(typeof(KeyCode))]
+[assembly: TypeForwardedTo(typeof(Mathf))]
+[assembly: TypeForwardedTo(typeof(UnityEngine.Random))]
+[assembly: TypeForwardedTo(typeof(Input))]

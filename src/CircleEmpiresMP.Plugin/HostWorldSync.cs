@@ -1,0 +1,465 @@
+using System.Collections.Generic;
+using CircleEmpiresMP.Protocol;
+using UnityEngine;
+
+namespace CircleEmpiresMP.Plugin
+{
+    public class HostWorldSync
+    {
+        private struct ThingCache
+        {
+            public int X, Y;
+            public int Hp, HpMax;
+            public int Xp, XpMax;
+            public byte PlayerId;
+            public short CircleIdx;
+            public sbyte FacingDir;
+            public byte AnimId;
+            public byte StatusFlags;
+            public int CarryTypeId;
+            public int CarryAmount;
+            public short ExtraLives;
+            public int ResourceAmountTotal;
+        }
+
+        private struct CircleCache
+        {
+            public int OwnerId;
+            public bool Visible;
+            public bool EverDiscovered;
+        }
+
+        private readonly MultiplayerManager _mgr;
+        public readonly HostFogTracker FogTracker = new HostFogTracker();
+
+        private readonly Dictionary<uint, ThingCache> _thingCache = new Dictionary<uint, ThingCache>();
+        private readonly Dictionary<Circle, int> _circleToIdx = new Dictionary<Circle, int>();
+        private CircleCache[] _circleCache = new CircleCache[0];
+        private PlayerEconomyData _ecoCache;
+        private readonly List<ArrowVisualEvent> _pendingArrows = new List<ArrowVisualEvent>();
+        private readonly List<AttackVisualEvent> _pendingAttacks = new List<AttackVisualEvent>();
+        private readonly HashSet<uint> _seenThisTick = new HashSet<uint>();
+        private readonly List<uint> _removedIds = new List<uint>();
+        private readonly HashSet<int> _newlyRevealedCircles = new HashSet<int>();
+
+        private float _snapshotAccum;
+        private uint _seq;
+        private bool _initialized;
+
+        public uint LastSeq => _seq;
+
+        public HostWorldSync(MultiplayerManager mgr)
+        {
+            _mgr = mgr;
+        }
+
+        public void Reset()
+        {
+            _thingCache.Clear();
+            _circleToIdx.Clear();
+            _circleCache = new CircleCache[0];
+            _ecoCache = null;
+            _pendingArrows.Clear();
+            _pendingAttacks.Clear();
+            _seenThisTick.Clear();
+            _removedIds.Clear();
+            _newlyRevealedCircles.Clear();
+            _snapshotAccum = 0f;
+            _seq = 0;
+            _initialized = false;
+        }
+
+        public void PrimeFromStartSnapshot(General g, MatchStartSnapshotPacket startSnap)
+        {
+            Reset();
+            int cCount = g.circles.Count;
+            _circleCache = new CircleCache[cCount];
+            for (int i = 0; i < cCount; i++)
+            {
+                if (g.circles[i] != null) _circleToIdx[g.circles[i]] = i;
+            }
+            for (int i = 0; i < startSnap.Circles.Count && i < cCount; i++)
+            {
+                CircleInitData ci = startSnap.Circles[i];
+                _circleCache[i] = new CircleCache
+                {
+                    OwnerId = ci.OwnerId,
+                    Visible = ci.VisibleToClient,
+                    EverDiscovered = ci.EverDiscoveredByClient
+                };
+            }
+            for (int i = 0; i < startSnap.InitialThings.Count; i++)
+            {
+                ThingSpawnData ts = startSnap.InitialThings[i];
+                _thingCache[ts.NetId] = new ThingCache
+                {
+                    X = ts.X,
+                    Y = ts.Y,
+                    Hp = ts.Hp,
+                    HpMax = ts.HpMax,
+                    Xp = ts.Xp,
+                    XpMax = ts.XpMax,
+                    PlayerId = (byte)ts.PlayerId,
+                    CircleIdx = (short)ts.CircleIdx,
+                    FacingDir = ts.FacingDir,
+                    AnimId = ts.AnimId,
+                    StatusFlags = ts.StatusFlags,
+                    CarryTypeId = ts.CarryTypeId,
+                    CarryAmount = ts.CarryAmount,
+                    ExtraLives = (short)ts.ExtraLives,
+                    ResourceAmountTotal = ts.ResourceAmountTotal
+                };
+            }
+            _ecoCache = CloneEco(startSnap.ClientEconomy);
+            _initialized = true;
+        }
+
+        public void QueueArrowEvent(ThingType tt, V2Int startPos, V2Int endPos)
+        {
+            if (!_initialized || tt == null || startPos == null || endPos == null) return;
+            if (_pendingArrows.Count >= 50) return;
+            _pendingArrows.Add(new ArrowVisualEvent
+            {
+                ThingTypeId = tt.id,
+                StartX = startPos.x,
+                StartY = startPos.y,
+                EndX = endPos.x,
+                EndY = endPos.y
+            });
+        }
+
+        public void QueueAttackEvent(Thing attacker, Thing target)
+        {
+            if (!_initialized || attacker == null || attacker.permaId <= 0) return;
+            if (_pendingAttacks.Count >= 60) return;
+            int cIdx = GetCircleIndex(attacker.circle);
+            if (cIdx >= 0 && !FogTracker.IsVisible(cIdx)) return; // Only send attack visuals inside Client-visible circles
+            _pendingAttacks.Add(new AttackVisualEvent
+            {
+                AttackerNetId = (uint)attacker.permaId,
+                TargetNetId = (target != null && target.permaId > 0) ? (uint)target.permaId : 0u
+            });
+        }
+
+        public void ForceSendImmediate()
+        {
+            _snapshotAccum = ProtocolConstants.SnapshotIntervalSeconds;
+        }
+
+        private int GetCircleIndex(Circle c)
+        {
+            if (c == null) return -1;
+            int idx;
+            if (_circleToIdx.TryGetValue(c, out idx)) return idx;
+            General g = _mgr.GeneralRef;
+            if (g != null && g.circles != null)
+            {
+                idx = g.circles.IndexOf(c);
+                if (idx >= 0) _circleToIdx[c] = idx;
+                return idx;
+            }
+            return -1;
+        }
+
+        public void Update(float unscaledDt)
+        {
+            if (!_initialized || !_mgr.Session.IsHostInMatch || !_mgr.Session.PeerConnected) return;
+            General g = _mgr.GeneralRef;
+            if (g == null) return;
+
+            _snapshotAccum += unscaledDt;
+            if (_snapshotAccum < ProtocolConstants.SnapshotIntervalSeconds) return;
+            int deltaMs = Mathf.RoundToInt(_snapshotAccum * 1000f);
+            _snapshotAccum = 0f;
+
+            FogTracker.Update(g, _mgr.Session.CurrentMode, _mgr.Session.ClientPlayerId, deltaMs);
+
+            uint seq = ++_seq;
+            bool syncHiddenThisTick = (seq % 10 == 0); // 2 Hz updates for hidden Fog-of-War circles
+
+            WorldDeltaSnapshotPacket pkt = new WorldDeltaSnapshotPacket
+            {
+                Seq = seq,
+                LevelDuration = g.levelDuration,
+                IsPaused = g.isPaused > 0
+            };
+
+            // 1. Circles first so we know which circles just became visible to Client
+            _newlyRevealedCircles.Clear();
+            if (_circleCache.Length != g.circles.Count)
+            {
+                _circleCache = new CircleCache[g.circles.Count];
+                _circleToIdx.Clear();
+                for (int i = 0; i < g.circles.Count; i++)
+                {
+                    if (g.circles[i] != null) _circleToIdx[g.circles[i]] = i;
+                }
+            }
+            for (int i = 0; i < g.circles.Count; i++)
+            {
+                Circle c = g.circles[i];
+                if (c == null) continue;
+                int ownerId = c.owner != null ? c.owner.id : 0;
+                bool vis = FogTracker.IsVisible(i);
+                bool ever = FogTracker.IsEverDiscovered(i);
+                if (vis && !_circleCache[i].Visible)
+                {
+                    _newlyRevealedCircles.Add(i);
+                }
+                if (ownerId != _circleCache[i].OwnerId || vis != _circleCache[i].Visible || ever != _circleCache[i].EverDiscovered)
+                {
+                    _circleCache[i] = new CircleCache { OwnerId = ownerId, Visible = vis, EverDiscovered = ever };
+                    pkt.CircleDeltas.Add(new CircleDeltaData
+                    {
+                        CircleIdx = i,
+                        OwnerId = ownerId,
+                        VisibleToClient = vis,
+                        EverDiscoveredByClient = ever
+                    });
+                }
+            }
+
+            // 2. Entities (full 20 Hz for visible circles, throttled 2 Hz for hidden circles)
+            _seenThisTick.Clear();
+            for (int i = 0; i < g.allThings.Count; i++)
+            {
+                Thing t = g.allThings[i];
+                if (t == null || t.hasBeenDestroyed > 0 || t.permaId <= 0) continue;
+                uint netId = (uint)t.permaId;
+                _seenThisTick.Add(netId);
+
+                int cIdx = GetCircleIndex(t.circle);
+                ThingCache cur = BuildThingCache(g, t, cIdx);
+                ThingCache prev;
+                if (!_thingCache.TryGetValue(netId, out prev))
+                {
+                    _thingCache[netId] = cur;
+                    pkt.SpawnedThings.Add(BuildSpawnData(g, t, cur, netId));
+                }
+                else
+                {
+                    bool isVisible = cIdx >= 0 && FogTracker.IsVisible(cIdx);
+                    bool justRevealed = cIdx >= 0 && _newlyRevealedCircles.Contains(cIdx);
+
+                    ushort mask = 0;
+                    if (justRevealed)
+                    {
+                        mask |= ThingDirtyFlags.Pos | ThingDirtyFlags.FacingAnim | ThingDirtyFlags.Hp;
+                    }
+                    else
+                    {
+                        if ((isVisible || syncHiddenThisTick) && (cur.X != prev.X || cur.Y != prev.Y))
+                        {
+                            mask |= ThingDirtyFlags.Pos;
+                        }
+                        if ((isVisible || syncHiddenThisTick) && (cur.FacingDir != prev.FacingDir || cur.AnimId != prev.AnimId))
+                        {
+                            mask |= ThingDirtyFlags.FacingAnim;
+                        }
+                    }
+
+                    if (cur.Hp != prev.Hp || cur.HpMax != prev.HpMax) mask |= ThingDirtyFlags.Hp;
+                    if (cur.Xp != prev.Xp || cur.XpMax != prev.XpMax) mask |= ThingDirtyFlags.Xp;
+                    if (cur.PlayerId != prev.PlayerId) mask |= ThingDirtyFlags.PlayerId;
+                    if (cur.CircleIdx != prev.CircleIdx) mask |= ThingDirtyFlags.CircleIdx;
+                    if (cur.StatusFlags != prev.StatusFlags) mask |= ThingDirtyFlags.Status;
+                    if (cur.CarryTypeId != prev.CarryTypeId || cur.CarryAmount != prev.CarryAmount) mask |= ThingDirtyFlags.Carry;
+                    if (cur.ExtraLives != prev.ExtraLives || cur.ResourceAmountTotal != prev.ResourceAmountTotal) mask |= ThingDirtyFlags.Extra;
+
+                    if (mask != 0)
+                    {
+                        if ((mask & ThingDirtyFlags.Pos) != 0) { prev.X = cur.X; prev.Y = cur.Y; }
+                        if ((mask & ThingDirtyFlags.FacingAnim) != 0) { prev.FacingDir = cur.FacingDir; prev.AnimId = cur.AnimId; }
+                        prev.Hp = cur.Hp; prev.HpMax = cur.HpMax;
+                        prev.Xp = cur.Xp; prev.XpMax = cur.XpMax;
+                        prev.PlayerId = cur.PlayerId;
+                        prev.CircleIdx = cur.CircleIdx;
+                        prev.StatusFlags = cur.StatusFlags;
+                        prev.CarryTypeId = cur.CarryTypeId; prev.CarryAmount = cur.CarryAmount;
+                        prev.ExtraLives = cur.ExtraLives; prev.ResourceAmountTotal = cur.ResourceAmountTotal;
+                        _thingCache[netId] = prev;
+
+                        pkt.UpdatedThings.Add(new ThingDeltaData
+                        {
+                            NetId = netId,
+                            Mask = mask,
+                            X = cur.X,
+                            Y = cur.Y,
+                            Hp = cur.Hp,
+                            HpMax = cur.HpMax,
+                            Xp = cur.Xp,
+                            XpMax = cur.XpMax,
+                            PlayerId = cur.PlayerId,
+                            CircleIdx = cur.CircleIdx,
+                            FacingDir = cur.FacingDir,
+                            AnimId = cur.AnimId,
+                            StatusFlags = cur.StatusFlags,
+                            CarryTypeId = cur.CarryTypeId,
+                            CarryAmount = cur.CarryAmount,
+                            ExtraLives = cur.ExtraLives,
+                            ResourceAmountTotal = cur.ResourceAmountTotal
+                        });
+                    }
+                }
+            }
+
+            _removedIds.Clear();
+            foreach (uint cachedId in _thingCache.Keys)
+            {
+                if (!_seenThisTick.Contains(cachedId))
+                {
+                    _removedIds.Add(cachedId);
+                }
+            }
+            for (int i = 0; i < _removedIds.Count; i++)
+            {
+                _thingCache.Remove(_removedIds[i]);
+                pkt.DestroyedNetIds.Add(_removedIds[i]);
+            }
+
+            // 3. Client Economy
+            int cid = _mgr.Session.ClientPlayerId;
+            if (cid >= 0 && cid < g.players.Count && g.players[cid] != null)
+            {
+                PlayerEconomyData curEco = BuildEconomyData(g.players[cid]);
+                if (!EcoEqual(_ecoCache, curEco))
+                {
+                    _ecoCache = CloneEco(curEco);
+                    pkt.ClientEconomy = curEco;
+                }
+            }
+
+            // 4. Arrows & Attack Visuals
+            if (_pendingArrows.Count > 0)
+            {
+                pkt.Arrows.AddRange(_pendingArrows);
+                _pendingArrows.Clear();
+            }
+            if (_pendingAttacks.Count > 0)
+            {
+                pkt.Attacks.AddRange(_pendingAttacks);
+                _pendingAttacks.Clear();
+            }
+
+            _mgr.Transport.Send(PacketType.WorldDeltaSnapshot, pkt.ToBytes());
+        }
+
+        private static ThingCache BuildThingCache(General g, Thing t, int circleIdx)
+        {
+            byte status = 0;
+            if (t.poisonDuration > 0) status |= ThingStatusFlags.Poisoned;
+            if (t.burnDuration > 0) status |= ThingStatusFlags.Burning;
+            if (t.freezeDuration > 0) status |= ThingStatusFlags.Frozen;
+            if (t.stunDuration > 0) status |= ThingStatusFlags.Stunned;
+            if (t.sleepingUntil > g.levelDuration) status |= ThingStatusFlags.Sleeping;
+            if (t.isBoss > 0) status |= ThingStatusFlags.Boss;
+
+            int carryId = t.carringResourceThingType != null ? t.carringResourceThingType.id : -1;
+            sbyte facing = (sbyte)(t.spriteRenderer != null && t.spriteRenderer.flipX ? -1 : 1);
+            byte anim = ThingAnimIds.FromString(t.manualAnimation);
+            if (anim == ThingAnimIds.Static && (t.hspeed != 0 || t.vspeed != 0)) anim = ThingAnimIds.Walking;
+
+            return new ThingCache
+            {
+                X = t.currentPos != null ? t.currentPos.x : 0,
+                Y = t.currentPos != null ? t.currentPos.y : 0,
+                Hp = t.hp,
+                HpMax = t.hpMax,
+                Xp = t.xp,
+                XpMax = t.xpMax,
+                PlayerId = (byte)(t.player != null ? t.player.id : 0),
+                CircleIdx = (short)circleIdx,
+                FacingDir = facing,
+                AnimId = anim,
+                StatusFlags = status,
+                CarryTypeId = carryId,
+                CarryAmount = t.carringResourceAmount,
+                ExtraLives = (short)Mathf.Clamp(t.extraLives, -32768, 32767),
+                ResourceAmountTotal = t.resourceAmountTotal
+            };
+        }
+
+        public static ThingSpawnData BuildSpawnData(General g, Thing t)
+        {
+            int cIdx = t.circle != null ? g.circles.IndexOf(t.circle) : -1;
+            ThingCache c = BuildThingCache(g, t, cIdx);
+            return BuildSpawnData(g, t, c, (uint)t.permaId);
+        }
+
+        private static ThingSpawnData BuildSpawnData(General g, Thing t, ThingCache c, uint netId)
+        {
+            return new ThingSpawnData
+            {
+                NetId = netId,
+                ThingTypeId = t.thingType != null ? t.thingType.id : 0,
+                PlayerId = c.PlayerId,
+                CircleIdx = c.CircleIdx,
+                X = c.X,
+                Y = c.Y,
+                Hp = c.Hp,
+                HpMax = c.HpMax,
+                Xp = c.Xp,
+                XpMax = c.XpMax,
+                FacingDir = c.FacingDir,
+                AnimId = c.AnimId,
+                StatusFlags = c.StatusFlags,
+                CarryTypeId = c.CarryTypeId,
+                CarryAmount = c.CarryAmount,
+                ExtraLives = c.ExtraLives,
+                ResourceAmountTotal = c.ResourceAmountTotal,
+                WallArea = t.wallPoint != null ? (sbyte)t.wallPoint.circleAreaToSplit : (sbyte)-1
+            };
+        }
+
+        public static PlayerEconomyData BuildEconomyData(Player p)
+        {
+            return new PlayerEconomyData
+            {
+                PlayerId = p.id,
+                Resources = p.resources != null ? p.resources.ToArray() : new int[0],
+                ResourcesHarvestedEver = p.resourcesHarvestedEver != null ? p.resourcesHarvestedEver.ToArray() : new int[0],
+                TechResearched = p.techTypeIsResearched != null ? p.techTypeIsResearched.ToArray() : new int[0],
+                TechLocked = p.techTypeIsLocked != null ? p.techTypeIsLocked.ToArray() : new int[0],
+                ThingLocked = p.thingTypeIsLocked != null ? p.thingTypeIsLocked.ToArray() : new int[0],
+                ThingBuilt = p.thingTypeHasBeenBuilt != null ? p.thingTypeHasBeenBuilt.ToArray() : new int[0]
+            };
+        }
+
+        private static PlayerEconomyData CloneEco(PlayerEconomyData src)
+        {
+            if (src == null) return null;
+            return new PlayerEconomyData
+            {
+                PlayerId = src.PlayerId,
+                Resources = (int[])src.Resources.Clone(),
+                ResourcesHarvestedEver = (int[])src.ResourcesHarvestedEver.Clone(),
+                TechResearched = (int[])src.TechResearched.Clone(),
+                TechLocked = (int[])src.TechLocked.Clone(),
+                ThingLocked = (int[])src.ThingLocked.Clone(),
+                ThingBuilt = (int[])src.ThingBuilt.Clone()
+            };
+        }
+
+        private static bool EcoEqual(PlayerEconomyData a, PlayerEconomyData b)
+        {
+            if (a == null || b == null) return false;
+            return ArraysEqual(a.Resources, b.Resources)
+                && ArraysEqual(a.ResourcesHarvestedEver, b.ResourcesHarvestedEver)
+                && ArraysEqual(a.TechResearched, b.TechResearched)
+                && ArraysEqual(a.TechLocked, b.TechLocked)
+                && ArraysEqual(a.ThingLocked, b.ThingLocked)
+                && ArraysEqual(a.ThingBuilt, b.ThingBuilt);
+        }
+
+        private static bool ArraysEqual(int[] a, int[] b)
+        {
+            if (a == b) return true;
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i]) return false;
+            }
+            return true;
+        }
+    }
+}

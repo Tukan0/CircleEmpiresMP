@@ -1,0 +1,16 @@
+# Decompiled game source (never commit)
+decompiled/
+
+# Build outputs & caches
+**/bin/
+**/obj/
+ref/
+dist/
+downloads/
+logs/
+scratch_test/
+.vs/
+*.user
+*.suo
+*.cache
+*.log
