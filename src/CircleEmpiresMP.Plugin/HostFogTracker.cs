@@ -16,11 +16,22 @@ namespace CircleEmpiresMP.Plugin
             _timer = new int[circleCount];
         }
 
-        public void Update(General g, MpMode mode, int clientPlayerId, int deltaMs)
+        public void Update(General g, MpMode mode, int clientPlayerId, int deltaMs, bool clientSpectating = false)
         {
             if (g == null || g.circles == null) return;
             int count = g.circles.Count;
             if (_visible.Length != count) Reset(count);
+
+            if (clientSpectating)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    _visible[i] = true;
+                    _everDiscovered[i] = true;
+                    _timer[i] = g.timeBeforeCircleUnDiscoversItself;
+                }
+                return;
+            }
 
             if (mode == MpMode.ArchonCoop)
             {

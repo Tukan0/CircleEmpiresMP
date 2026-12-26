@@ -18,6 +18,21 @@ namespace CircleEmpiresMP.Plugin
             SessionState s = _mgr.Session;
             if (!s.IsInMatch && string.IsNullOrEmpty(s.DisconnectReason)) return;
 
+            if (s.IsInMatch && s.IsLocalSpectator)
+            {
+                Rect bannerRect = new Rect(Screen.width * 0.5f - 230f, 10f, 460f, 46f);
+                GUI.Box(bannerRect, "");
+                GUILayout.BeginArea(new Rect(bannerRect.x + 8, bannerRect.y + 4, bannerRect.width - 16, bannerRect.height - 8));
+                GUI.color = new Color(1f, 0.9f, 0.45f);
+                GUILayout.Label("TRYB OBSERWATORA (brak mgły wojny)");
+                GUI.color = Color.white;
+                if (!string.IsNullOrEmpty(s.SpectatorMessage))
+                {
+                    GUILayout.Label(s.SpectatorMessage);
+                }
+                GUILayout.EndArea();
+            }
+
             float width = _collapsed ? 155f : 295f;
             float height = _collapsed ? 26f : (string.IsNullOrEmpty(s.DisconnectReason) ? 104f : 126f);
             Rect rect = new Rect(Screen.width - width - 10f, 10f, width, height);
@@ -26,7 +41,8 @@ namespace CircleEmpiresMP.Plugin
             GUILayout.BeginArea(new Rect(rect.x + 6, rect.y + 4, rect.width - 12, rect.height - 8));
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label("MP: " + s.Role + (s.PeerConnected ? " (" + s.PingMs + "ms)" : " [OFF]"));
+            string obsTag = s.IsLocalSpectator ? " [OBS]" : "";
+            GUILayout.Label("MP: " + s.Role + obsTag + (s.PeerConnected ? " (" + s.PingMs + "ms)" : " [OFF]"));
             if (GUILayout.Button(_collapsed ? "+" : "-", GUILayout.Width(22), GUILayout.Height(18)))
             {
                 _collapsed = !_collapsed;

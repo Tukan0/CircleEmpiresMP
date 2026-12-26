@@ -289,13 +289,26 @@ namespace CircleEmpiresMP.Plugin
                 {
                     Player p5 = g.players[5];
                     int orbsCount = UnityEngine.Object.FindObjectsOfType<Orb>().Length;
-                    bool ok = g.locallyControlledPlayer == p5 && g.players[4].startCircle != p5.startCircle && _mgr.ClientSync.ReceivedSnapshots >= 10 && _mgr.ClientSync.ReceivedArrows > 0 && orbsCount > 0;
+                    int hiddenVisibleBugCount = 0;
+                    if (g.allThings != null)
+                    {
+                        for (int ti = 0; ti < g.allThings.Count; ti++)
+                        {
+                            Thing t = g.allThings[ti];
+                            if (t != null && t.hasBeenDestroyed == 0 && t.circle != null && t.circle.isVisible > 0 && t.visualGroup != null && !t.visualGroup.activeSelf)
+                            {
+                                hiddenVisibleBugCount++;
+                            }
+                        }
+                    }
+                    bool ok = g.locallyControlledPlayer == p5 && g.players[4].startCircle != p5.startCircle && _mgr.ClientSync.ReceivedSnapshots >= 10 && _mgr.ClientSync.ReceivedArrows > 0 && orbsCount > 0 && hiddenVisibleBugCount == 0;
                     MpLog.Info("[VERIFY][CLIENT] PVP PhaseC snapshots=" + _mgr.ClientSync.ReceivedSnapshots
                         + " p5WoodAfter=" + p5.resources[0]
                         + " entities=" + _mgr.Registry.Count
                         + " attacksReceived=" + _mgr.ClientSync.ReceivedAttacks
                         + " arrowsReceived=" + _mgr.ClientSync.ReceivedArrows
                         + " orbsCount=" + orbsCount
+                        + " hiddenVisibleBugCount=" + hiddenVisibleBugCount
                         + " cmdRttMs=" + _mgr.Stats.LastCmdRttMs);
                     MpLog.Info(ok ? "[VERIFY][CLIENT] PASS:PVP" : "[VERIFY][CLIENT] FAIL:PVP");
                     _done = true;

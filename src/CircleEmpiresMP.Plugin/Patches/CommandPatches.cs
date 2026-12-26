@@ -45,7 +45,13 @@ namespace CircleEmpiresMP.Plugin.Patches
         private static bool Prefix(List<Thing> tthings, Player tplayer, int addToSelection, ref Order __result)
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
-            if (mgr == null || !mgr.Session.IsClientInMatch || NetSyncGuard.IsActive) return true;
+            if (mgr == null || NetSyncGuard.IsActive) return true;
+            if (mgr.Session.IsInMatch && mgr.Session.IsLocalSpectator)
+            {
+                __result = null;
+                return false;
+            }
+            if (!mgr.Session.IsClientInMatch) return true;
 
             if (tplayer != null)
             {
@@ -73,7 +79,13 @@ namespace CircleEmpiresMP.Plugin.Patches
         private static bool Prefix(General __instance, int xx, int yy, ThingType tthingType, Circle tcircle, WallPoint wallPoint, Player tplayer, ref Order __result)
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
-            if (mgr == null || !mgr.Session.IsClientInMatch || NetSyncGuard.IsActive) return true;
+            if (mgr == null || NetSyncGuard.IsActive) return true;
+            if (mgr.Session.IsInMatch && mgr.Session.IsLocalSpectator)
+            {
+                __result = null;
+                return false;
+            }
+            if (!mgr.Session.IsClientInMatch) return true;
 
             if (tthingType == null || tcircle == null || tplayer == null)
             {
@@ -126,7 +138,13 @@ namespace CircleEmpiresMP.Plugin.Patches
         private static bool Prefix(int xx, int yy, Player tplayer, int attackMove, ref Order __result)
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
-            if (mgr == null || !mgr.Session.IsClientInMatch || NetSyncGuard.IsActive) return true;
+            if (mgr == null || NetSyncGuard.IsActive) return true;
+            if (mgr.Session.IsInMatch && mgr.Session.IsLocalSpectator)
+            {
+                __result = null;
+                return false;
+            }
+            if (!mgr.Session.IsClientInMatch) return true;
 
             mgr.SendClientCommand(new ClientCommandPacket
             {
@@ -147,7 +165,13 @@ namespace CircleEmpiresMP.Plugin.Patches
         private static bool Prefix(Thing tthing, Player clickingPlayer, ref Order __result)
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
-            if (mgr == null || !mgr.Session.IsClientInMatch || NetSyncGuard.IsActive) return true;
+            if (mgr == null || NetSyncGuard.IsActive) return true;
+            if (mgr.Session.IsInMatch && mgr.Session.IsLocalSpectator)
+            {
+                __result = null;
+                return false;
+            }
+            if (!mgr.Session.IsClientInMatch) return true;
 
             if (tthing != null && tthing.permaId > 0)
             {
@@ -169,7 +193,13 @@ namespace CircleEmpiresMP.Plugin.Patches
         private static bool Prefix(int tbuttonType, int furtherType, Thing owningThing, Player owningPlayer, ref Order __result)
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
-            if (mgr == null || !mgr.Session.IsClientInMatch || NetSyncGuard.IsActive) return true;
+            if (mgr == null || NetSyncGuard.IsActive) return true;
+            if (mgr.Session.IsInMatch && mgr.Session.IsLocalSpectator)
+            {
+                __result = null;
+                return false;
+            }
+            if (!mgr.Session.IsClientInMatch) return true;
 
             mgr.SendClientCommand(new ClientCommandPacket
             {

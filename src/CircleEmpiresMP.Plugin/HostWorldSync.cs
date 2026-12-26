@@ -184,11 +184,17 @@ namespace CircleEmpiresMP.Plugin
             _snapshotAccum += unscaledDt;
             _timeSinceLastSend += unscaledDt;
             if (_snapshotAccum < ProtocolConstants.SnapshotIntervalSeconds) return;
+            if (_mgr.Transport != null && _mgr.Transport.OutgoingQueueCount >= 6)
+            {
+                // Backpressure: prevent stale snapshot backlog during Radmin VPN / network stalls
+                _snapshotAccum = ProtocolConstants.SnapshotIntervalSeconds;
+                return;
+            }
             int deltaMs = Mathf.RoundToInt(_timeSinceLastSend * 1000f);
             _snapshotAccum = 0f;
             _timeSinceLastSend = 0f;
 
-            FogTracker.Update(g, _mgr.Session.CurrentMode, _mgr.Session.ClientPlayerId, deltaMs);
+            FogTracker.Update(g, _mgr.Session.CurrentMode, _mgr.Session.ClientPlayerId, deltaMs, _mgr.Session.ClientEliminated);
 
             uint seq = ++_seq;
 
@@ -247,6 +253,11 @@ namespace CircleEmpiresMP.Plugin
                 _seenThisTick.Add(netId);
 
                 int cIdx = GetCircleIndex(t.circle);
+                if (cIdx < 0 && t.currentPos != null)
+                {
+                    Circle fallback = g.CircleWithPoint(t.currentPos.x, t.currentPos.y, 0) ?? g.ClosestCircleToPoint(t.currentPos.x, t.currentPos.y);
+                    if (fallback != null) cIdx = GetCircleIndex(fallback);
+                }
                 ThingCache cur = BuildThingCache(g, t, cIdx);
                 ThingCache prev;
                 if (!_thingCache.TryGetValue(netId, out prev))
@@ -402,6 +413,11 @@ namespace CircleEmpiresMP.Plugin
         public static ThingSpawnData BuildSpawnData(General g, Thing t)
         {
             int cIdx = t.circle != null ? g.circles.IndexOf(t.circle) : -1;
+            if (cIdx < 0 && t.currentPos != null)
+            {
+                Circle fallback = g.CircleWithPoint(t.currentPos.x, t.currentPos.y, 0) ?? g.ClosestCircleToPoint(t.currentPos.x, t.currentPos.y);
+                if (fallback != null) cIdx = g.circles.IndexOf(fallback);
+            }
             ThingCache c = BuildThingCache(g, t, cIdx);
             return BuildSpawnData(g, t, c, (uint)t.permaId);
         }

@@ -8,6 +8,7 @@ namespace CircleEmpiresMP.Plugin
     {
         private readonly MultiplayerManager _mgr;
         private readonly List<uint> _interpKeys = new List<uint>();
+        private float _visSweepTimer;
 
         public int ReceivedSnapshots { get; private set; }
         public int ReceivedAttacks { get; private set; }
@@ -25,6 +26,7 @@ namespace CircleEmpiresMP.Plugin
             ReceivedAttacks = 0;
             ReceivedArrows = 0;
             LastAppliedSeq = 0;
+            _visSweepTimer = 0f;
         }
 
         public Thing SpawnSyncedThing(General g, ThingSpawnData s)
@@ -33,8 +35,11 @@ namespace CircleEmpiresMP.Plugin
             if (s.ThingTypeId < 0 || s.ThingTypeId >= g.manageContent.thingTypes.Count) return null;
             ThingType tt = g.manageContent.thingTypes[s.ThingTypeId];
             if (tt == null) return null;
-            if (s.CircleIdx < 0 || s.CircleIdx >= g.circles.Count) return null;
-            Circle c = g.circles[s.CircleIdx];
+            Circle c = (s.CircleIdx >= 0 && s.CircleIdx < g.circles.Count) ? g.circles[s.CircleIdx] : null;
+            if (c == null)
+            {
+                c = g.CircleWithPoint(s.X, s.Y, 0) ?? g.ClosestCircleToPoint(s.X, s.Y);
+            }
             if (c == null) return null;
             if (s.PlayerId < 0 || s.PlayerId >= g.players.Count) return null;
             Player p = g.players[s.PlayerId];
@@ -207,6 +212,13 @@ namespace CircleEmpiresMP.Plugin
                         }
                     }
 
+                    // Enforce authoritative visual visibility invariant strictly from Host circle state
+                    if (t.circle != null)
+                    {
+                        if (t.circle.isVisible > 0 || _mgr.Session.IsLocalSpectator) t.ShowVisual();
+                        else t.HideVisual();
+                    }
+
                     if ((d.Mask & ThingDirtyFlags.Hp) != 0)
                     {
                         bool tookDmg = d.Hp < t.hp;
@@ -351,9 +363,20 @@ namespace CircleEmpiresMP.Plugin
         public void UpdateInterpolation(float dt)
         {
             if (!_mgr.Session.IsClientInMatch) return;
-            if (_mgr.Registry.Interps.Count == 0) return;
 
             General g = _mgr.GeneralRef;
+            if (g != null)
+            {
+                _visSweepTimer += dt;
+                if (_visSweepTimer >= 1.0f)
+                {
+                    _visSweepTimer = 0f;
+                    EnforceVisibilityInvariant(g);
+                }
+            }
+
+            if (_mgr.Registry.Interps.Count == 0) return;
+
             _interpKeys.Clear();
             foreach (uint id in _mgr.Registry.Interps.Keys)
             {
@@ -407,14 +430,27 @@ namespace CircleEmpiresMP.Plugin
                         _mgr.Registry.Interps.Remove(netId);
                     }
                 }
+                // NOTE: Host is authoritative for CircleIdx; never hijack t.circle during client interpolation
+                // (prevents units near circle borders from turning permanently invisible inside hidden circles).
+            }
+        }
 
-                if (g != null && (t.circle == null || t.circle.PointIsInCircle(nx, ny, 0) == 0))
+        private void EnforceVisibilityInvariant(General g)
+        {
+            if (g == null || g.allThings == null) return;
+            bool spectating = _mgr.Session.IsLocalSpectator;
+            for (int i = 0; i < g.allThings.Count; i++)
+            {
+                Thing t = g.allThings[i];
+                if (t == null || t.hasBeenDestroyed > 0 || t.circle == null) continue;
+                bool shouldShow = spectating || t.circle.isVisible > 0;
+                if (shouldShow)
                 {
-                    Circle curCircle = g.CircleWithPoint(nx, ny, 0);
-                    if (curCircle != null && t.circle != curCircle)
-                    {
-                        MoveThingToCircle(t, curCircle);
-                    }
+                    if (t.visualGroup != null && !t.visualGroup.activeSelf) t.ShowVisual();
+                }
+                else
+                {
+                    if (t.visualGroup != null && t.visualGroup.activeSelf) t.HideVisual();
                 }
             }
         }
@@ -475,7 +511,7 @@ namespace CircleEmpiresMP.Plugin
         {
             if (c == null) return;
             c.hasEverBeenDiscovered = everDiscovered ? 1 : 0;
-            if (visible)
+            if (visible || _mgr.Session.IsLocalSpectator)
             {
                 if (c.isVisible == 0)
                 {
@@ -489,6 +525,17 @@ namespace CircleEmpiresMP.Plugin
                 else if (c.circleBadge != null)
                 {
                     c.circleBadge.RefreshInfo();
+                }
+                if (c.things != null)
+                {
+                    for (int i = 0; i < c.things.Count; i++)
+                    {
+                        Thing ct = c.things[i];
+                        if (ct != null && ct.hasBeenDestroyed == 0 && ct.visualGroup != null && !ct.visualGroup.activeSelf)
+                        {
+                            ct.ShowVisual();
+                        }
+                    }
                 }
             }
             else

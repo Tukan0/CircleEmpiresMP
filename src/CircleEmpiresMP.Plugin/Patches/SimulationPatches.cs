@@ -373,7 +373,21 @@ namespace CircleEmpiresMP.Plugin.Patches
         private static bool Prefix(Thing __instance)
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
-            if (mgr == null || !mgr.Session.IsClientInMatch) return true;
+            if (mgr == null) return true;
+            if (mgr.Session.IsHostInMatch)
+            {
+                // Prevent idle human units from getting permanently stuck ignoring nearby enemies
+                if (__instance != null && __instance.hasBeenDestroyed == 0
+                    && __instance.player != null && __instance.player.isHumanPlayer > 0
+                    && __instance.ignoreTargetSeekingUntilStop > 0
+                    && __instance.hspeed == 0 && __instance.vspeed == 0
+                    && (__instance.movementList == null || __instance.movementList.Count == 0))
+                {
+                    __instance.ignoreTargetSeekingUntilStop = 0;
+                }
+                return true;
+            }
+            if (!mgr.Session.IsClientInMatch) return true;
             if (__instance == null || __instance.hasBeenDestroyed > 0) return false;
             bool paused = __instance.general != null && __instance.general.isPaused != 0;
             ThingPrivateMethods.InvokeClientPresentation(__instance, paused);
@@ -412,7 +426,7 @@ namespace CircleEmpiresMP.Plugin.Patches
     [HarmonyPatch(typeof(Thing), "DestroyDetailed")]
     public static class ThingDestroyDetailedPatch
     {
-        private static void Postfix(Thing __instance)
+        private static void Postfix(Thing __instance, Player fraggingPlayer, Thing killingThing)
         {
             if (__instance == null || __instance.hasBeenDestroyed <= 0) return;
             MultiplayerManager mgr = MultiplayerManager.Instance;
@@ -420,11 +434,29 @@ namespace CircleEmpiresMP.Plugin.Patches
             if (mgr.Session.IsHost)
             {
                 mgr.Registry.Unregister(__instance);
-                if (__instance.isBoss > 0 && mgr.Session.IsHostInMatch && __instance.general != null && __instance.general.gameMode != null && __instance.general.gameMode.id == 0)
+                if (__instance.isBoss > 0 && mgr.Session.IsHostInMatch && !mgr.Session.MatchEnded
+                    && __instance.general != null && __instance.general.gameMode != null && __instance.general.gameMode.id == 0)
                 {
+                    __instance.general.certainVictoryDelay = -999;
                     if (mgr.Session.CurrentMode == MpMode.ArchonCoop || mgr.Session.CurrentMode == MpMode.SeparateCoop)
                     {
                         mgr.SendMatchEnd(1, "Boss defeated! Victory!");
+                        __instance.general.DeclareVictory();
+                    }
+                    else if (mgr.Session.CurrentMode == MpMode.SeparatePvP)
+                    {
+                        Player killer = killingThing != null && killingThing.player != null ? killingThing.player : fraggingPlayer;
+                        if (killer != null && killer.id == ProtocolConstants.SeparateClientPlayerId)
+                        {
+                            mgr.SendMatchEnd(1, "Zwycięstwo! Pokonałeś Bossa!");
+                            MultiplayerManager.RevealAllCirclesLocally(__instance.general);
+                            __instance.general.LoseLevel();
+                        }
+                        else
+                        {
+                            mgr.SendMatchEnd(0, "Porażka! Host pokonał Bossa.");
+                            __instance.general.DeclareVictory();
+                        }
                     }
                 }
             }

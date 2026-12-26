@@ -208,6 +208,50 @@ namespace CircleEmpiresMP.Plugin.Patches
             }
             return true;
         }
+
+        private static void Postfix(Thing __instance, Thing dealingThing)
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || !mgr.Session.IsHostInMatch) return;
+            if (__instance == null || __instance.hasBeenDestroyed > 0 || dealingThing == null || dealingThing.hasBeenDestroyed > 0) return;
+            if (__instance.player == null || __instance.player.isHumanPlayer <= 0) return;
+            if (dealingThing.CanBeFoughtByPlayer(__instance.player) <= 0) return;
+
+            General g = __instance.general;
+            if (g == null) return;
+
+            // Direct victim auto-retaliation (vanilla TakeDamage skipped human melee units!)
+            bool victimIdle = __instance.hspeed == 0 && __instance.vspeed == 0 && (__instance.movementList == null || __instance.movementList.Count == 0);
+            if (__instance.thingType != null && __instance.thingType.canAttack > 0
+                && (__instance.thingType.isWorker == 0 || __instance.thingType.isHalfTimeWorker > 0)
+                && __instance.targetThing == null
+                && __instance.sleepingUntil < g.levelDuration
+                && (victimIdle || __instance.ignoreTargetSeekingUntilStop == 0))
+            {
+                __instance.ignoreTargetSeekingUntilStop = 0;
+                __instance.targetThing = dealingThing;
+            }
+
+            // Nearby idle friendly melee/ranged units defend attacked ally within 2200 units
+            if (__instance.circle != null && __instance.circle.things != null && __instance.currentPos != null)
+            {
+                for (int i = 0; i < __instance.circle.things.Count; i++)
+                {
+                    Thing ally = __instance.circle.things[i];
+                    if (ally == null || ally == __instance || ally.hasBeenDestroyed > 0 || ally.player != __instance.player) continue;
+                    if (ally.targetThing != null || ally.thingType == null || ally.thingType.canAttack <= 0) continue;
+                    if (ally.thingType.isWorker > 0 && ally.thingType.isHalfTimeWorker <= 0) continue;
+                    if (ally.sleepingUntil >= g.levelDuration) continue;
+                    bool allyIdle = ally.hspeed == 0 && ally.vspeed == 0 && (ally.movementList == null || ally.movementList.Count == 0);
+                    if (!allyIdle) continue;
+                    if (ally.currentPos != null && V2Int.Distance(ally.currentPos, __instance.currentPos) <= 2200)
+                    {
+                        ally.ignoreTargetSeekingUntilStop = 0;
+                        ally.targetThing = dealingThing;
+                    }
+                }
+            }
+        }
     }
 
     [HarmonyPatch(typeof(Thing), "ApplyPoison")]
@@ -457,6 +501,33 @@ namespace CircleEmpiresMP.Plugin.Patches
 
     // ==================== VICTORY & LOSS PATCHES ====================
 
+    [HarmonyPatch(typeof(Circle), "UnDiscover")]
+    public static class CircleUnDiscoverPatch
+    {
+        private static bool Prefix()
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr != null && mgr.Session.IsInMatch && mgr.Session.IsLocalSpectator)
+            {
+                return false;
+            }
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(General), "DeclareVictoryWithDelay")]
+    public static class GeneralDeclareVictoryWithDelayPatch
+    {
+        private static bool Prefix(General __instance)
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || !mgr.Session.IsHostInMatch) return true;
+            if (mgr.Session.MatchEnded) return false;
+            // Suppress silent host-only victory delay; ThingDestroyDetailedPatch & GeneralCheckVictoryPatch handle synced win/loss
+            return false;
+        }
+    }
+
     [HarmonyPatch(typeof(General), "CheckVictoryCondition")]
     public static class GeneralCheckVictoryPatch
     {
@@ -465,7 +536,7 @@ namespace CircleEmpiresMP.Plugin.Patches
             MultiplayerManager mgr = MultiplayerManager.Instance;
             if (mgr == null || !mgr.Session.IsMultiplayerMatch) return true;
             if (mgr.Session.IsClientInMatch) return false;
-            if (__instance.levelIsFinished != 0 || __instance.certainVictoryDelay != -999) return false;
+            if (__instance.levelIsFinished != 0 || mgr.Session.MatchEnded) return false;
 
             SessionState s = mgr.Session;
             Player p4 = __instance.players.Count > 4 ? __instance.players[4] : null;
@@ -481,31 +552,67 @@ namespace CircleEmpiresMP.Plugin.Patches
             }
             else if (s.CurrentMode == MpMode.SeparatePvP)
             {
-                bool p4Dead = p4 != null && GameReflect.IsPlayerDead(__instance, p4);
-                bool p5Dead = p5 != null && GameReflect.IsPlayerDead(__instance, p5);
-                if (p5Dead && !p4Dead)
+                bool p4Dead = p4 != null && IsPlayerEffectivelyDead(__instance, p4);
+                bool p5Dead = p5 != null && IsPlayerEffectivelyDead(__instance, p5);
+                bool anyAiAlive = false;
+                for (int i = 6; i < __instance.players.Count; i++)
                 {
-                    mgr.SendMatchEnd(0, "Defeat! Your empire was destroyed by Host.");
+                    if (__instance.players[i] != null && !IsPlayerEffectivelyDead(__instance, __instance.players[i]))
+                    {
+                        anyAiAlive = true;
+                        break;
+                    }
+                }
+
+                if (p4Dead && !p5Dead && anyAiAlive)
+                {
+                    if (!s.HostEliminated) mgr.EnterHostSpectator(__instance, "Zostałeś wyeliminowany — obserwujesz walkę Klienta z AI.");
+                }
+                else if (p5Dead && !p4Dead && anyAiAlive)
+                {
+                    if (!s.ClientEliminated) mgr.SendClientSpectator("Zostałeś wyeliminowany — obserwujesz walkę Hosta z AI.");
+                }
+                else if (p5Dead && !p4Dead && !anyAiAlive)
+                {
+                    mgr.SendMatchEnd(0, "Porażka! Host wygrał.");
                     __instance.DeclareVictory();
                 }
-                else if (p4Dead && !p5Dead)
+                else if (p4Dead && !p5Dead && !anyAiAlive)
                 {
-                    mgr.SendMatchEnd(1, "Victory! You defeated the Host!");
+                    mgr.SendMatchEnd(1, "Zwycięstwo! Pokonałeś wszystkich rywali!");
+                    MultiplayerManager.RevealAllCirclesLocally(__instance);
+                    __instance.LoseLevel();
+                }
+                else if (p4Dead && p5Dead)
+                {
+                    mgr.SendMatchEnd(0, "Porażka! Oba imperia graczy upadły.");
+                    MultiplayerManager.RevealAllCirclesLocally(__instance);
                     __instance.LoseLevel();
                 }
                 else if (p4 != null && AllCirclesOwnedBy(__instance, p4, false))
                 {
-                    mgr.SendMatchEnd(0, "Defeat! Host conquered all circles.");
+                    mgr.SendMatchEnd(0, "Porażka! Host podbił wszystkie koła.");
                     __instance.DeclareVictory();
                 }
                 else if (p5 != null && AllCirclesOwnedBy(__instance, p5, false))
                 {
-                    mgr.SendMatchEnd(1, "Victory! You conquered all circles!");
+                    mgr.SendMatchEnd(1, "Zwycięstwo! Podbiłeś wszystkie koła!");
+                    MultiplayerManager.RevealAllCirclesLocally(__instance);
                     __instance.LoseLevel();
                 }
             }
             else if (s.CurrentMode == MpMode.SeparateCoop)
             {
+                bool p4Dead = p4 != null && IsPlayerEffectivelyDead(__instance, p4);
+                bool p5Dead = p5 != null && IsPlayerEffectivelyDead(__instance, p5);
+                if (p4Dead && !p5Dead && !s.HostEliminated)
+                {
+                    mgr.EnterHostSpectator(__instance, "Twoje imperium upadło — obserwujesz sojusznika.");
+                }
+                else if (p5Dead && !p4Dead && !s.ClientEliminated)
+                {
+                    mgr.SendClientSpectator("Twoje imperium upadło — obserwujesz sojusznika.");
+                }
                 if (p4 != null && AllCirclesOwnedBy(__instance, p4, true))
                 {
                     mgr.SendMatchEnd(1, "Allied Victory! Your alliance conquered the world!");
@@ -513,6 +620,32 @@ namespace CircleEmpiresMP.Plugin.Patches
                 }
             }
             return false;
+        }
+
+        internal static bool IsPlayerEffectivelyDead(General g, Player p)
+        {
+            if (g == null || p == null) return true;
+            if (g.circles != null)
+            {
+                for (int i = 0; i < g.circles.Count; i++)
+                {
+                    Circle c = g.circles[i];
+                    if (c != null && c.owner == p) return false;
+                }
+            }
+            if (p.things != null)
+            {
+                for (int i = 0; i < p.things.Count; i++)
+                {
+                    Thing t = p.things[i];
+                    if (t != null && t.hasBeenDestroyed == 0 && t.thingType != null && t.thingType.isMobile > 0
+                        && (t.thingType.canAttack > 0 || t.thingType.isWorker > 0))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
         }
 
         private static bool AllCirclesOwnedBy(General g, Player target, bool includeAllies)
@@ -543,7 +676,7 @@ namespace CircleEmpiresMP.Plugin.Patches
             MultiplayerManager mgr = MultiplayerManager.Instance;
             if (mgr == null || !mgr.Session.IsMultiplayerMatch) return true;
             if (mgr.Session.IsClientInMatch) return false;
-            if (__instance.ignoreLossCondition > 0 || __instance.levelIsFinished != 0) return false;
+            if (__instance.ignoreLossCondition > 0 || __instance.levelIsFinished != 0 || mgr.Session.MatchEnded) return false;
 
             SessionState s = mgr.Session;
             Player p4 = __instance.players.Count > 4 ? __instance.players[4] : null;
@@ -551,19 +684,21 @@ namespace CircleEmpiresMP.Plugin.Patches
 
             if (s.CurrentMode == MpMode.ArchonCoop)
             {
-                if (p4 != null && GameReflect.IsPlayerDead(__instance, p4))
+                if (p4 != null && GeneralCheckVictoryPatch.IsPlayerEffectivelyDead(__instance, p4))
                 {
                     mgr.SendMatchEnd(0, "Defeat! Your shared empire fell.");
+                    MultiplayerManager.RevealAllCirclesLocally(__instance);
                     __instance.LoseLevel();
                 }
             }
             else if (s.CurrentMode == MpMode.SeparateCoop)
             {
-                bool p4Dead = p4 != null && GameReflect.IsPlayerDead(__instance, p4);
-                bool p5Dead = p5 != null && GameReflect.IsPlayerDead(__instance, p5);
+                bool p4Dead = p4 != null && GeneralCheckVictoryPatch.IsPlayerEffectivelyDead(__instance, p4);
+                bool p5Dead = p5 != null && GeneralCheckVictoryPatch.IsPlayerEffectivelyDead(__instance, p5);
                 if (p4Dead && p5Dead)
                 {
                     mgr.SendMatchEnd(0, "Defeat! Both allied empires fell.");
+                    MultiplayerManager.RevealAllCirclesLocally(__instance);
                     __instance.LoseLevel();
                 }
             }

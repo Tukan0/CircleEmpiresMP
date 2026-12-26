@@ -176,7 +176,7 @@ namespace CircleEmpiresMP.Plugin
 
         public void SendClientCommand(ClientCommandPacket cmd)
         {
-            if (!Session.IsClientInMatch || !Session.PeerConnected || cmd == null) return;
+            if (!Session.IsClientInMatch || !Session.PeerConnected || cmd == null || Session.ClientEliminated) return;
             cmd.CmdSeq = ++_nextClientCmdSeq;
             Stats.RecordClientCommandSent(cmd.CmdSeq);
             Transport.Send(PacketType.ClientCommand, cmd.ToBytes());
@@ -188,6 +188,70 @@ namespace CircleEmpiresMP.Plugin
             Session.MatchEnded = true;
             MpLog.Info("[HOST] MatchEnd result=" + result + " msg=" + message);
             Transport.Send(PacketType.MatchEnd, new MatchEndPacket { Result = result, Message = message }.ToBytes());
+        }
+
+        public void SendClientSpectator(string message)
+        {
+            if (!Session.IsHostInMatch || Session.ClientEliminated) return;
+            Session.ClientEliminated = true;
+            MpLog.Info("[HOST] Client eliminated -> Spectator Mode: " + message);
+            Transport.Send(PacketType.MatchEnd, new MatchEndPacket { Result = 2, Message = message ?? "" }.ToBytes());
+            HostSync.ForceSendImmediate();
+        }
+
+        public void EnterHostSpectator(General g, string message)
+        {
+            if (!Session.IsHostInMatch || Session.HostEliminated) return;
+            Session.HostEliminated = true;
+            Session.SpectatorMessage = message ?? "";
+            MpLog.Info("[HOST] Host eliminated -> Spectator Mode: " + message);
+            RevealAllCirclesLocally(g);
+            Transport.Send(PacketType.Notice, new NoticePacket { Message = "Host eliminated -> spectating." }.ToBytes());
+        }
+
+        public static void RevealAllCirclesLocally(General g)
+        {
+            if (g == null || g.circles == null) return;
+            using (NetSyncGuard.Enter())
+            {
+                for (int i = 0; i < g.circles.Count; i++)
+                {
+                    Circle c = g.circles[i];
+                    if (c == null) continue;
+                    c.hasEverBeenDiscovered = 1;
+                    if (c.isVisible == 0)
+                    {
+                        c.isVisible = 1;
+                        c.ShowVisualsOfCirclesAndCircleThings();
+                        if (c.circleBadge == null && g.manageUI != null)
+                        {
+                            c.circleBadge = g.manageUI.CreateCircleBadge(c);
+                        }
+                    }
+                    if (c.things != null)
+                    {
+                        for (int j = 0; j < c.things.Count; j++)
+                        {
+                            Thing t = c.things[j];
+                            if (t != null && t.hasBeenDestroyed == 0)
+                            {
+                                t.ShowVisual();
+                            }
+                        }
+                    }
+                }
+                if (g.allThings != null)
+                {
+                    for (int i = 0; i < g.allThings.Count; i++)
+                    {
+                        Thing t = g.allThings[i];
+                        if (t != null && t.hasBeenDestroyed == 0)
+                        {
+                            t.ShowVisual();
+                        }
+                    }
+                }
+            }
         }
 
         public void HostStartMatch()
@@ -465,15 +529,29 @@ namespace CircleEmpiresMP.Plugin
                         if (Session.IsClientInMatch)
                         {
                             MatchEndPacket end = MatchEndPacket.FromBytes(pkt.Payload);
-                            Session.MatchEnded = true;
-                            MpLog.Info("[CLIENT] MatchEnd received: result=" + end.Result + " msg=" + end.Message);
                             General g = GeneralRef;
-                            if (g != null)
+                            if (end.Result == 2)
                             {
-                                using (NetSyncGuard.Enter())
+                                Session.ClientEliminated = true;
+                                Session.SpectatorMessage = end.Message ?? "";
+                                MpLog.Info("[CLIENT] Entered Spectator Mode (no Fog of War): " + end.Message);
+                                if (g != null)
                                 {
-                                    if (end.Result == 1) g.DeclareVictory();
-                                    else g.LoseLevel();
+                                    RevealAllCirclesLocally(g);
+                                }
+                            }
+                            else
+                            {
+                                Session.MatchEnded = true;
+                                MpLog.Info("[CLIENT] MatchEnd received: result=" + end.Result + " msg=" + end.Message);
+                                if (g != null)
+                                {
+                                    using (NetSyncGuard.Enter())
+                                    {
+                                        if (end.Result == 0) RevealAllCirclesLocally(g);
+                                        if (end.Result == 1) g.DeclareVictory();
+                                        else g.LoseLevel();
+                                    }
                                 }
                             }
                         }

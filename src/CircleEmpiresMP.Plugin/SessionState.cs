@@ -34,6 +34,9 @@ namespace CircleEmpiresMP.Plugin
         public MpMode CurrentMode = MpMode.ArchonCoop;
         public int HostPlayerId = ProtocolConstants.HostPlayerId;
         public int ClientPlayerId = ProtocolConstants.HostPlayerId;
+        public bool HostEliminated;
+        public bool ClientEliminated;
+        public string SpectatorMessage = "";
         public int[] MatchPlayerRaceIds = new int[0];
         public MatchStartSnapshotPacket PendingStartSnapshot;
 
@@ -42,6 +45,7 @@ namespace CircleEmpiresMP.Plugin
         public bool IsHostInMatch => Role == MpRole.Host && IsInMatch;
         public bool IsClientInMatch => Role == MpRole.Client && IsInMatch;
         public bool IsMultiplayerMatch => IsInMatch && (Role == MpRole.Host || Role == MpRole.Client);
+        public bool IsLocalSpectator => (IsHost && HostEliminated) || (IsClient && ClientEliminated);
 
         public int LocalPlayerId
         {
@@ -57,6 +61,9 @@ namespace CircleEmpiresMP.Plugin
             IsInMatch = false;
             ApplyingMatchStart = false;
             MatchEnded = false;
+            HostEliminated = false;
+            ClientEliminated = false;
+            SpectatorMessage = "";
             PendingStartSnapshot = null;
             MatchPlayerRaceIds = new int[0];
         }
