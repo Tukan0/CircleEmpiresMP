@@ -440,22 +440,27 @@ namespace CircleEmpiresMP.Plugin.Patches
                     __instance.general.certainVictoryDelay = -999;
                     if (mgr.Session.CurrentMode == MpMode.ArchonCoop || mgr.Session.CurrentMode == MpMode.SeparateCoop)
                     {
-                        mgr.SendMatchEnd(1, "Boss defeated! Victory!");
+                        mgr.SendMatchEndAll(1, "Boss defeated! Victory!");
                         __instance.general.DeclareVictory();
                     }
                     else if (mgr.Session.CurrentMode == MpMode.SeparatePvP)
                     {
                         Player killer = killingThing != null && killingThing.player != null ? killingThing.player : fraggingPlayer;
-                        if (killer != null && killer.id == ProtocolConstants.SeparateClientPlayerId)
+                        int lastHumanId = ProtocolConstants.HostPlayerId + UnityEngine.Mathf.Clamp(mgr.Session.HumanPlayersCount, 1, ProtocolConstants.MaxHumanPlayers) - 1;
+                        int winnerId = (killer != null && killer.id >= ProtocolConstants.HostPlayerId && killer.id <= lastHumanId)
+                            ? killer.id
+                            : ProtocolConstants.HostPlayerId;
+                        string winnerName = mgr.Session.GetPlayerDisplayName(winnerId);
+                        if (winnerId == ProtocolConstants.HostPlayerId)
                         {
-                            mgr.SendMatchEnd(1, "Zwycięstwo! Pokonałeś Bossa!");
-                            MultiplayerManager.RevealAllCirclesLocally(__instance.general);
-                            __instance.general.LoseLevel();
+                            mgr.SendMatchEndWinner(winnerId, winnerName, "Porażka! " + winnerName + " pokonał Bossa!", "Zwycięstwo! Pokonałeś Bossa!");
+                            __instance.general.DeclareVictory();
                         }
                         else
                         {
-                            mgr.SendMatchEnd(0, "Porażka! Host pokonał Bossa.");
-                            __instance.general.DeclareVictory();
+                            mgr.SendMatchEndWinner(winnerId, winnerName, "Porażka! " + winnerName + " pokonał Bossa!", "Zwycięstwo! Pokonałeś Bossa!");
+                            MultiplayerManager.RevealAllCirclesLocally(__instance.general);
+                            __instance.general.LoseLevel();
                         }
                     }
                 }
@@ -627,6 +632,49 @@ namespace CircleEmpiresMP.Plugin.Patches
                 __instance.visual.transform.rotation = Quaternion.Euler(0f, 0f, ang);
             }
             return false;
+        }
+    }
+
+    // ==================== OVERLAY CLICK-THROUGH BLOCKERS ====================
+
+    [HarmonyPatch(typeof(MainMenuButtons), "Update")]
+    public static class MainMenuButtonsUpdateBlockerPatch
+    {
+        private static bool Prefix(MainMenuButtons __instance)
+        {
+            if (UiInputBlocker.IsLobbyBlocking)
+            {
+                if (__instance != null)
+                {
+                    __instance.transform.localScale = Vector3.one;
+                }
+                return false;
+            }
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(ManageUI), "ClickedOnUI")]
+    public static class ManageUiClickedOnUiBlockerPatch
+    {
+        private static bool Prefix(ref int __result)
+        {
+            if (UiInputBlocker.IsPointerOverOverlay())
+            {
+                __result = 1;
+                return false;
+            }
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(CameraMoves), "Update")]
+    public static class CameraMovesUpdateBlockerPatch
+    {
+        private static bool Prefix()
+        {
+            if (UiInputBlocker.IsLobbyBlocking) return false;
+            return true;
         }
     }
 }

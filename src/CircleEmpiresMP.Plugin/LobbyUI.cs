@@ -7,6 +7,9 @@ namespace CircleEmpiresMP.Plugin
 {
     public class LobbyUI
     {
+        private const int MainWindowId = 481516;
+        private const int TooltipWindowId = 481517;
+
         private readonly MultiplayerManager _mgr;
         private bool _visible;
         private bool _userToggledClosed;
@@ -20,7 +23,7 @@ namespace CircleEmpiresMP.Plugin
         private string _chatInput = "";
         private string _copiedNotice = "";
         private float _copiedNoticeTimer;
-        private Rect _windowRect = new Rect(100, 40, 760, 560);
+        private Rect _windowRect = new Rect(100, 40, 860, 620);
         private Vector2 _raceScroll;
         private Vector2 _browserScroll;
         private Vector2 _chatScroll;
@@ -29,6 +32,12 @@ namespace CircleEmpiresMP.Plugin
         private bool _stylesReady;
         private float _lastNickSyncTime;
         private string _lastSyncedNick = "";
+
+        // Hover tooltip tracking (updated cleanly in Repaint, consumed after GUILayout.Window)
+        private Race _hoveredRace;
+        private Race _nextHoveredRace;
+        private Vector2 _hoverScreenPos;
+        private Vector2 _nextHoverScreenPos;
 
         private GUIStyle _windowStyle;
         private GUIStyle _cardStyle;
@@ -43,9 +52,20 @@ namespace CircleEmpiresMP.Plugin
         private GUIStyle _badgeGreenStyle;
         private GUIStyle _badgeWarnStyle;
         private GUIStyle _badgeBlueStyle;
+        private GUIStyle _tileNameStyle;
+        private GUIStyle _tooltipBoxStyle;
+        private GUIStyle _tooltipTitleStyle;
+        private GUIStyle _tooltipBodyStyle;
+        private GUIStyle _tooltipPerkStyle;
+        private GUIStyle _tooltipStatStyle;
 
         private Texture2D _texBg;
         private Texture2D _texCard;
+        private Texture2D _texTile;
+        private Texture2D _texTileHover;
+        private Texture2D _texTileSelected;
+        private Texture2D _texTooltipBg;
+        private Texture2D _texBorderGold;
         private Texture2D _texBlue;
         private Texture2D _texGreen;
         private Texture2D _texRed;
@@ -58,6 +78,14 @@ namespace CircleEmpiresMP.Plugin
         private static readonly int[] DifficultyValues = { 1000, 1600, 2200, 4000, 6000, 12000 };
         private static readonly string[] DifficultyLabels = { "Easy", "Normal", "Hard", "Extreme", "Nightmare", "Impossible" };
         private static readonly string[] AiDiffLabels = { "Easy", "Normal", "Hard", "Extreme", "Nightmare", "Impossible" };
+
+        private static readonly Color[] SlotColors =
+        {
+            new Color(0.35f, 0.58f, 0.95f), // P4 Host - blue
+            new Color(1.00f, 0.42f, 0.58f), // P5 - pink
+            new Color(0.76f, 0.44f, 1.00f), // P6 - purple
+            new Color(0.18f, 0.80f, 0.74f)  // P7 - teal
+        };
 
         public bool IsVisible => _visible;
 
@@ -85,8 +113,13 @@ namespace CircleEmpiresMP.Plugin
             if (_stylesReady) return;
             _stylesReady = true;
 
-            _texBg = MakeTex(new Color(0.10f, 0.12f, 0.16f, 0.96f));
-            _texCard = MakeTex(new Color(0.15f, 0.18f, 0.24f, 0.95f));
+            _texBg = MakeTex(new Color(0.10f, 0.12f, 0.16f, 0.98f));
+            _texCard = MakeTex(new Color(0.15f, 0.18f, 0.24f, 0.96f));
+            _texTile = MakeTex(new Color(0.19f, 0.22f, 0.29f, 0.96f));
+            _texTileHover = MakeTex(new Color(0.25f, 0.30f, 0.40f, 1f));
+            _texTileSelected = MakeTex(new Color(0.18f, 0.40f, 0.76f, 1f));
+            _texTooltipBg = MakeTex(new Color(0.06f, 0.08f, 0.12f, 0.98f));
+            _texBorderGold = MakeTex(new Color(0.92f, 0.76f, 0.32f, 0.95f));
             _texBlue = MakeTex(new Color(0.19f, 0.42f, 0.82f, 1f));
             _texGreen = MakeTex(new Color(0.16f, 0.56f, 0.30f, 1f));
             _texRed = MakeTex(new Color(0.66f, 0.20f, 0.20f, 1f));
@@ -117,7 +150,41 @@ namespace CircleEmpiresMP.Plugin
 
             _mutedStyle = new GUIStyle(GUI.skin.label);
             _mutedStyle.fontSize = 11;
+            _mutedStyle.wordWrap = true;
             _mutedStyle.normal.textColor = new Color(0.68f, 0.72f, 0.80f);
+
+            _tileNameStyle = new GUIStyle(GUI.skin.label);
+            _tileNameStyle.fontSize = 10;
+            _tileNameStyle.alignment = TextAnchor.UpperCenter;
+            _tileNameStyle.wordWrap = true;
+            _tileNameStyle.normal.textColor = new Color(0.94f, 0.96f, 1f);
+
+            _tooltipBoxStyle = new GUIStyle(GUI.skin.box);
+            _tooltipBoxStyle.normal.background = _texTooltipBg;
+            _tooltipBoxStyle.padding = new RectOffset(0, 0, 0, 0);
+            _tooltipBoxStyle.margin = new RectOffset(0, 0, 0, 0);
+
+            _tooltipTitleStyle = new GUIStyle(GUI.skin.label);
+            _tooltipTitleStyle.fontSize = 14;
+            _tooltipTitleStyle.fontStyle = FontStyle.Bold;
+            _tooltipTitleStyle.normal.textColor = new Color(1f, 0.88f, 0.45f);
+            _tooltipTitleStyle.wordWrap = true;
+
+            _tooltipBodyStyle = new GUIStyle(GUI.skin.label);
+            _tooltipBodyStyle.fontSize = 11;
+            _tooltipBodyStyle.wordWrap = true;
+            _tooltipBodyStyle.normal.textColor = new Color(0.90f, 0.92f, 0.96f);
+
+            _tooltipPerkStyle = new GUIStyle(GUI.skin.label);
+            _tooltipPerkStyle.fontSize = 11;
+            _tooltipPerkStyle.wordWrap = true;
+            _tooltipPerkStyle.fontStyle = FontStyle.Bold;
+            _tooltipPerkStyle.normal.textColor = new Color(0.50f, 0.90f, 1f);
+
+            _tooltipStatStyle = new GUIStyle(GUI.skin.label);
+            _tooltipStatStyle.fontSize = 11;
+            _tooltipStatStyle.wordWrap = true;
+            _tooltipStatStyle.normal.textColor = new Color(0.68f, 0.95f, 0.65f);
 
             _accentBtnStyle = MakeBtnStyle(_texBlue, Color.white, FontStyle.Bold);
             _greenBtnStyle = MakeBtnStyle(_texGreen, Color.white, FontStyle.Bold);
@@ -199,10 +266,16 @@ namespace CircleEmpiresMP.Plugin
         {
             _visible = visible;
             _userToggledClosed = !visible;
-            if (_visible)
+            if (!_visible)
+            {
+                _hoveredRace = null;
+                _nextHoveredRace = null;
+            }
+            else
             {
                 _seedText = _mgr.Session.Lobby.Seed.ToString();
             }
+            if (_mgr.InputBlocker != null) _mgr.InputBlocker.SyncState();
         }
 
         public void Draw()
@@ -210,8 +283,8 @@ namespace CircleEmpiresMP.Plugin
             if (!_visible) return;
             EnsureStyles();
 
-            float targetW = Mathf.Min(760f, Screen.width - 16f);
-            float targetH = Mathf.Min(560f, Screen.height - 16f);
+            float targetW = Mathf.Min(860f, Screen.width - 16f);
+            float targetH = Mathf.Min(620f, Screen.height - 16f);
             if (_windowRect.width != targetW || _windowRect.height != targetH)
             {
                 _windowRect.width = targetW;
@@ -222,7 +295,21 @@ namespace CircleEmpiresMP.Plugin
             _windowRect.x = Mathf.Clamp(_windowRect.x, 4f, Mathf.Max(4f, Screen.width - _windowRect.width - 4f));
             _windowRect.y = Mathf.Clamp(_windowRect.y, 4f, Mathf.Max(4f, Screen.height - _windowRect.height - 4f));
 
-            _windowRect = GUILayout.Window(481516, _windowRect, DrawWindow, "Circle Empires MP v" + Plugin.PluginVersion + " — Lobby [F8]", _windowStyle);
+            bool isRepaint = Event.current.type == EventType.Repaint;
+            if (isRepaint) _nextHoveredRace = null;
+
+            _windowRect = GUILayout.Window(MainWindowId, _windowRect, DrawWindow, "Circle Empires MP v" + Plugin.PluginVersion + " — Lobby [F8]", _windowStyle);
+
+            if (isRepaint)
+            {
+                _hoveredRace = _nextHoveredRace;
+                _hoverScreenPos = _nextHoverScreenPos;
+            }
+
+            if (_hoveredRace != null)
+            {
+                DrawHoveredRaceTooltip(_hoveredRace, _hoverScreenPos);
+            }
         }
 
         private void DrawWindow(int id)
@@ -234,9 +321,9 @@ namespace CircleEmpiresMP.Plugin
 
             // ===== HEADER BAR =====
             GUILayout.BeginHorizontal(_cardStyle);
-            GUILayout.Label("Circle Empires MP", _titleStyle, GUILayout.Width(155));
+            GUILayout.Label("Circle Empires MP", _titleStyle, GUILayout.Width(160));
             GUILayout.Label("Nick:", GUILayout.Width(36));
-            string editedNick = GUILayout.TextField(_playerNameText, 20, GUILayout.Width(135));
+            string editedNick = GUILayout.TextField(_playerNameText, 20, GUILayout.Width(140));
             if (editedNick != _playerNameText)
             {
                 _playerNameText = editedNick;
@@ -295,7 +382,7 @@ namespace CircleEmpiresMP.Plugin
             }
 
             GUILayout.EndVertical();
-            GUI.DragWindow();
+            GUI.DragWindow(new Rect(0, 0, _windowRect.width, 22));
         }
 
         private void DrawPreLobby(SessionState s, LobbyStatePacket lobby)
@@ -305,7 +392,7 @@ namespace CircleEmpiresMP.Plugin
             {
                 _preLobbyTab = 0;
             }
-            if (GUILayout.Button("Stwórz pokój (Host)", _preLobbyTab == 1 ? _tabActiveStyle : _tabStyle, GUILayout.Height(30)))
+            if (GUILayout.Button("Stwórz pokój (Host — do 4 graczy)", _preLobbyTab == 1 ? _tabActiveStyle : _tabStyle, GUILayout.Height(30)))
             {
                 _preLobbyTab = 1;
             }
@@ -340,10 +427,10 @@ namespace CircleEmpiresMP.Plugin
             GUILayout.EndHorizontal();
 
             List<DiscoveredGame> games = _mgr.Discovery != null ? _mgr.Discovery.GetGames() : new List<DiscoveredGame>();
-            _browserScroll = GUILayout.BeginScrollView(_browserScroll, GUILayout.Height(290));
+            _browserScroll = GUILayout.BeginScrollView(_browserScroll, GUILayout.Height(340));
             if (games.Count == 0)
             {
-                GUILayout.Space(70);
+                GUILayout.Space(95);
                 GUIStyle centerMuted = new GUIStyle(_mutedStyle) { alignment = TextAnchor.MiddleCenter, fontSize = 13 };
                 GUILayout.Label("Brak wykrytych gier.\nPoproś Hosta o kliknięcie „Stwórz pokój”, albo połącz się ręcznie przez IP poniżej.", centerMuted);
             }
@@ -356,7 +443,7 @@ namespace CircleEmpiresMP.Plugin
                     GUILayout.BeginVertical();
                     string title = !string.IsNullOrEmpty(g.RoomName) ? g.RoomName : ("Pokój " + g.HostName);
                     GUILayout.Label(title + "  •  Host: " + g.HostName, _sectionStyle);
-                    string modeShort = g.Mode == MpMode.ArchonCoop ? "Archon Co-op" : (g.Mode == MpMode.SeparatePvP ? "PvP 1v1" : "Sojusz Co-op");
+                    string modeShort = g.Mode == MpMode.ArchonCoop ? "Archon Co-op" : (g.Mode == MpMode.SeparatePvP ? "PvP FFA" : "Sojusz Co-op");
                     string sizeShort = MapSizeLabelFor(g.MapSize);
                     string verWarn = g.ProtocolVersion != ProtocolConstants.ProtocolVersion ? "  [INNA WERSJA PROTOK. v" + g.ProtocolVersion + "!]" : "";
                     GUILayout.Label(modeShort + "  |  " + sizeShort + "  |  AI: " + g.AiCount + "  |  " + g.HostIp + ":" + g.TcpPort + verWarn, _mutedStyle);
@@ -405,7 +492,7 @@ namespace CircleEmpiresMP.Plugin
         private void DrawHostCreateTab(LobbyStatePacket lobby)
         {
             GUILayout.BeginVertical(_cardStyle);
-            GUILayout.Label("Konfiguracja pokoju", _sectionStyle);
+            GUILayout.Label("Konfiguracja pokoju (do " + ProtocolConstants.MaxHumanPlayers + " graczy)", _sectionStyle);
             GUILayout.Space(6);
 
             GUILayout.BeginHorizontal();
@@ -424,7 +511,7 @@ namespace CircleEmpiresMP.Plugin
             GUILayout.EndHorizontal();
 
             GUILayout.Space(10);
-            GUILayout.Label("Twoje adresy IP (wyślij koledze, jeśli auto-wykrywanie nie działa):", _sectionStyle);
+            GUILayout.Label("Twoje adresy IP (wyślij znajomym, jeśli auto-wykrywanie nie działa):", _sectionStyle);
             List<string> ips = LanDiscovery.GetLocalIpv4Addresses();
             if (ips.Count == 0)
             {
@@ -455,8 +542,8 @@ namespace CircleEmpiresMP.Plugin
                 }
             }
 
-            GUILayout.Space(16);
-            if (GUILayout.Button("UTWÓRZ POKÓJ (HOST)", _greenBtnStyle, GUILayout.Height(38)))
+            GUILayout.Space(18);
+            if (GUILayout.Button("UTWÓRZ POKÓJ (HOST)", _greenBtnStyle, GUILayout.Height(40)))
             {
                 int port;
                 if (!int.TryParse(_hostPortText, out port) || port <= 0 || port > 65535) port = ProtocolConstants.DefaultPort;
@@ -476,43 +563,81 @@ namespace CircleEmpiresMP.Plugin
 
         private void DrawRoomLobby(SessionState s, LobbyStatePacket lobby)
         {
+            List<LobbyPlayerSlot> players = lobby.Players != null && lobby.Players.Count > 0
+                ? lobby.Players
+                : BuildFallbackSlots(s, lobby);
+
             GUILayout.BeginHorizontal();
 
-            // ===== LEFT COLUMN: PLAYERS + LEADER + CHAT =====
-            GUILayout.BeginVertical(GUILayout.Width(_windowRect.width * 0.49f - 10f));
+            // ===== LEFT COLUMN: PLAYERS + LEADER PORTRAITS + CHAT =====
+            float leftWidth = _windowRect.width * 0.53f - 10f;
+            GUILayout.BeginVertical(GUILayout.Width(leftWidth));
 
-            // Player Slots Card
+            // Player Slots Card (up to 4 human players)
             GUILayout.BeginVertical(_cardStyle);
-            GUILayout.Label("Gracze w pokoju", _sectionStyle);
+            GUILayout.Label("Gracze w pokoju (" + players.Count + "/" + ProtocolConstants.MaxHumanPlayers + ")", _sectionStyle);
 
-            // Host Slot
-            GUILayout.BeginHorizontal();
-            GUI.color = new Color(0.35f, 0.58f, 0.95f);
-            GUILayout.Label("■", GUILayout.Width(16));
-            GUI.color = Color.white;
-            GUILayout.Label(s.DisplayHostName + "  (" + RaceNameFor(lobby.HostRaceId) + ")");
-            GUILayout.FlexibleSpace();
-            GUILayout.Label("HOST", _badgeBlueStyle, GUILayout.Width(64));
-            GUILayout.EndHorizontal();
-
-            // Client Slot
-            GUILayout.BeginHorizontal();
-            GUI.color = new Color(1f, 0.42f, 0.58f);
-            GUILayout.Label("■", GUILayout.Width(16));
-            GUI.color = Color.white;
-            if (s.PeerConnected)
+            for (int i = 0; i < players.Count; i++)
             {
-                string cRace = lobby.Mode == MpMode.ArchonCoop ? "Wspólne imperium" : RaceNameFor(lobby.ClientRaceId);
-                GUILayout.Label(s.DisplayClientName + "  (" + cRace + ")");
+                LobbyPlayerSlot slot = players[i];
+                if (slot == null) continue;
+                int colorIdx = Mathf.Clamp(i, 0, SlotColors.Length - 1);
+                if (lobby.Mode != MpMode.ArchonCoop && slot.PlayerId >= ProtocolConstants.FirstActivePlayerId)
+                {
+                    colorIdx = Mathf.Clamp(slot.PlayerId - ProtocolConstants.FirstActivePlayerId, 0, SlotColors.Length - 1);
+                }
+
+                Race slotRace = FindRaceById(lobby.Mode == MpMode.ArchonCoop ? lobby.HostRaceId : slot.RaceId);
+
+                GUILayout.BeginHorizontal(GUILayout.Height(26f));
+
+                GUI.color = SlotColors[colorIdx];
+                GUILayout.Label("■", GUILayout.Width(14));
+                GUI.color = Color.white;
+
+                Rect iconRect = GUILayoutUtility.GetRect(22f, 22f, GUILayout.Width(22f), GUILayout.Height(22f));
+                if (Event.current.type == EventType.Repaint)
+                {
+                    DrawSprite(iconRect, slotRace != null ? slotRace.sprite : null);
+                }
+                GUILayout.Space(4);
+
+                string raceLabel = lobby.Mode == MpMode.ArchonCoop && !slot.IsHost
+                    ? "Wspólne imperium"
+                    : (slotRace != null ? slotRace.name : ("#" + slot.RaceId));
+                string pingPart = (!slot.IsHost && slot.PingMs > 0) ? (" • " + slot.PingMs + "ms") : "";
+                GUILayout.Label(slot.Name + "  (" + raceLabel + ")" + pingPart);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label(lobby.ClientReady ? "GOTOWY" : "CZEKA", lobby.ClientReady ? _badgeGreenStyle : _badgeWarnStyle, GUILayout.Width(64));
-            }
-            else
-            {
-                GUILayout.Label("(Oczekiwanie na gracza...)", _mutedStyle);
-            }
-            GUILayout.EndHorizontal();
 
+                if (slot.IsHost)
+                {
+                    GUILayout.Label("HOST", _badgeBlueStyle, GUILayout.Width(60));
+                }
+                else
+                {
+                    GUILayout.Label(slot.Ready ? "GOTOWY" : "CZEKA", slot.Ready ? _badgeGreenStyle : _badgeWarnStyle, GUILayout.Width(60));
+                    if (s.IsHost && !s.IsInMatch)
+                    {
+                        GUILayout.Space(3);
+                        if (GUILayout.Button("X", _dangerBtnStyle, GUILayout.Width(22), GUILayout.Height(20)))
+                        {
+                            _mgr.KickPeer(slot.PeerId);
+                        }
+                    }
+                }
+                GUILayout.EndHorizontal();
+
+                if (Event.current.type == EventType.Repaint && slotRace != null && GUILayoutUtility.GetLastRect().Contains(Event.current.mousePosition))
+                {
+                    _nextHoveredRace = slotRace;
+                    _nextHoverScreenPos = GUIUtility.GUIToScreenPoint(Event.current.mousePosition);
+                }
+            }
+
+            if (players.Count < ProtocolConstants.MaxHumanPlayers)
+            {
+                GUILayout.Label("Wolne miejsca dla graczy: " + (ProtocolConstants.MaxHumanPlayers - players.Count) + " (można dołączyć przez LAN/VPN lub IP)", _mutedStyle);
+            }
             if (lobby.AiCount > 0)
             {
                 int aiDiff = Mathf.Clamp(lobby.AiDifficultyIndex, 0, AiDiffLabels.Length - 1);
@@ -520,54 +645,91 @@ namespace CircleEmpiresMP.Plugin
             }
             GUILayout.EndVertical();
 
-            // Leader selection Card
+            // Leader Portrait Grid Card
             GUILayout.BeginVertical(_cardStyle);
             string leaderTitle = s.IsClient
-                ? (lobby.Mode == MpMode.ArchonCoop ? "Lider (wybiera Host)" : "Twój lider")
-                : "Twój lider (Host)";
+                ? (lobby.Mode == MpMode.ArchonCoop ? "Lider (wybiera Host — najedź dla opisu)" : "Twój lider (najedź dla opisu)")
+                : "Twój lider (Host — najedź dla opisu)";
             GUILayout.Label(leaderTitle, _sectionStyle);
 
             bool canPickRace = !s.IsInMatch && (s.Role != MpRole.Client || lobby.Mode != MpMode.ArchonCoop);
-            GUI.enabled = canPickRace;
             int selectedRaceId = s.IsClient ? lobby.ClientRaceId : lobby.HostRaceId;
             List<Race> races = GetSelectableRaces();
-            Race selectedRaceObj = null;
-            _raceScroll = GUILayout.BeginScrollView(_raceScroll, GUILayout.Height(155));
-            foreach (Race r in races)
+
+            const int cols = 4;
+            float tileW = Mathf.Floor((leftWidth - 46f) / cols);
+            float tileH = 82f;
+            _raceScroll = GUILayout.BeginScrollView(_raceScroll, GUILayout.Height(225));
+            for (int i = 0; i < races.Count; i += cols)
             {
-                bool active = selectedRaceId == r.id;
-                if (active) selectedRaceObj = r;
-                if (GUILayout.Button(r.name, active ? _tabActiveStyle : _tabStyle, GUILayout.Height(22)))
+                GUILayout.BeginHorizontal();
+                for (int c = 0; c < cols; c++)
                 {
-                    if (!active)
+                    int idx = i + c;
+                    if (idx < races.Count)
                     {
-                        if (s.IsClient)
+                        Race r = races[idx];
+                        bool active = selectedRaceId == r.id;
+                        Rect tileRect = GUILayoutUtility.GetRect(tileW, tileH, GUILayout.Width(tileW), GUILayout.Height(tileH));
+                        bool hovered = tileRect.Contains(Event.current.mousePosition);
+
+                        if (Event.current.type == EventType.Repaint)
                         {
-                            lobby.ClientRaceId = r.id;
-                            ModSettings.LastClientRaceId = r.id;
-                            _mgr.SendClientLobbyUpdate();
+                            if (hovered)
+                            {
+                                _nextHoveredRace = r;
+                                _nextHoverScreenPos = GUIUtility.GUIToScreenPoint(Event.current.mousePosition);
+                            }
+
+                            GUI.DrawTexture(tileRect, active ? _texTileSelected : (hovered ? _texTileHover : _texTile));
+                            if (active)
+                            {
+                                DrawRectOutline(tileRect, _texBorderGold, 2f);
+                            }
+
+                            Rect portraitRect = new Rect(tileRect.x + (tileRect.width - 46f) * 0.5f, tileRect.y + 4f, 46f, 46f);
+                            DrawSprite(portraitRect, r.sprite);
+
+                            Rect nameRect = new Rect(tileRect.x + 2f, tileRect.y + 52f, tileRect.width - 4f, 28f);
+                            GUI.Label(nameRect, r.name, _tileNameStyle);
                         }
-                        else
+
+                        if (canPickRace && Event.current.type == EventType.MouseDown && Event.current.button == 0 && hovered)
                         {
-                            lobby.HostRaceId = r.id;
-                            ModSettings.LastHostRaceId = r.id;
-                            _mgr.BroadcastLobbyState();
+                            Event.current.Use();
+                            if (!active)
+                            {
+                                if (s.IsClient)
+                                {
+                                    lobby.ClientRaceId = r.id;
+                                    ModSettings.LastClientRaceId = r.id;
+                                    _mgr.SendClientLobbyUpdate();
+                                }
+                                else
+                                {
+                                    lobby.HostRaceId = r.id;
+                                    ModSettings.LastHostRaceId = r.id;
+                                    _mgr.BroadcastLobbyState();
+                                }
+                            }
                         }
                     }
+                    else
+                    {
+                        GUILayout.Space(tileW);
+                    }
+                    if (c < cols - 1) GUILayout.Space(4);
                 }
+                GUILayout.EndHorizontal();
+                GUILayout.Space(4);
             }
             GUILayout.EndScrollView();
-            GUI.enabled = true;
-            if (selectedRaceObj != null && !string.IsNullOrEmpty(selectedRaceObj.description))
-            {
-                GUILayout.Label(selectedRaceObj.description, _mutedStyle);
-            }
             GUILayout.EndVertical();
 
             // Lobby Chat Card
             GUILayout.BeginVertical(_cardStyle);
             GUILayout.Label("Czat w lobby", _sectionStyle);
-            _chatScroll = GUILayout.BeginScrollView(_chatScroll, GUILayout.Height(90));
+            _chatScroll = GUILayout.BeginScrollView(_chatScroll, GUILayout.Height(78));
             for (int i = 0; i < s.LobbyChat.Count; i++)
             {
                 GUILayout.Label(s.LobbyChat[i], _mutedStyle);
@@ -602,7 +764,7 @@ namespace CircleEmpiresMP.Plugin
             GUILayout.Space(4);
             GUILayout.Label("Tryb rozgrywki:", _mutedStyle);
             if (GUILayout.Button("Archon Co-op (wspólne królestwo vs AI)", lobby.Mode == MpMode.ArchonCoop ? _tabActiveStyle : _tabStyle, GUILayout.Height(25))) lobby.Mode = MpMode.ArchonCoop;
-            if (GUILayout.Button("Osobne Imperia — PvP (1v1)", lobby.Mode == MpMode.SeparatePvP ? _tabActiveStyle : _tabStyle, GUILayout.Height(25))) lobby.Mode = MpMode.SeparatePvP;
+            if (GUILayout.Button("Osobne Imperia — PvP (2–4 graczy FFA)", lobby.Mode == MpMode.SeparatePvP ? _tabActiveStyle : _tabStyle, GUILayout.Height(25))) lobby.Mode = MpMode.SeparatePvP;
             if (GUILayout.Button("Osobne Imperia — Sojusz (Co-op vs AI)", lobby.Mode == MpMode.SeparateCoop ? _tabActiveStyle : _tabStyle, GUILayout.Height(25))) lobby.Mode = MpMode.SeparateCoop;
             if (lobby.Mode != oldMode) { changed = true; ModSettings.LastMode = (int)lobby.Mode; }
 
@@ -655,7 +817,7 @@ namespace CircleEmpiresMP.Plugin
             GUILayout.Space(6);
             GUILayout.BeginHorizontal();
             GUILayout.Label("Liczba AI:", GUILayout.Width(105));
-            int maxAi = lobby.Mode == MpMode.ArchonCoop ? 3 : 2;
+            int maxAi = AllianceRules.GetMaxAiCount(lobby.Mode, Math.Max(1, players.Count));
             if (lobby.AiCount > maxAi) { lobby.AiCount = maxAi; ModSettings.LastAiCount = lobby.AiCount; changed = true; }
             if (GUILayout.Button("-", _tabStyle, GUILayout.Width(28)))
             {
@@ -663,7 +825,7 @@ namespace CircleEmpiresMP.Plugin
                 ModSettings.LastAiCount = lobby.AiCount;
                 changed = true;
             }
-            GUILayout.Label(lobby.AiCount.ToString(), new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter }, GUILayout.Width(96));
+            GUILayout.Label(lobby.AiCount + " / " + maxAi, new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter }, GUILayout.Width(96));
             if (GUILayout.Button("+", _tabStyle, GUILayout.Width(28)))
             {
                 lobby.AiCount = Mathf.Min(maxAi, lobby.AiCount + 1);
@@ -732,8 +894,13 @@ namespace CircleEmpiresMP.Plugin
             GUILayout.BeginHorizontal();
             if (s.IsHost && !s.IsInMatch)
             {
-                GUI.enabled = s.HandshakeComplete;
-                if (GUILayout.Button(lobby.ClientReady ? "ROZPOCZNIJ MECZ (Klient GOTOWY)" : "ROZPOCZNIJ MECZ", _greenBtnStyle, GUILayout.Height(36)))
+                int connectedClients = s.HandshakeClientsCount;
+                int readyClients = s.ReadyClientsCount;
+                GUI.enabled = connectedClients >= 1;
+                string startLabel = connectedClients == 0
+                    ? "OCZEKIWANIE NA GRACZY..."
+                    : ("ROZPOCZNIJ MECZ (" + readyClients + "/" + connectedClients + " gotowych)");
+                if (GUILayout.Button(startLabel, _greenBtnStyle, GUILayout.Height(36)))
                 {
                     _mgr.HostStartMatch();
                 }
@@ -768,15 +935,172 @@ namespace CircleEmpiresMP.Plugin
             GUILayout.EndHorizontal();
         }
 
-        private string RaceNameFor(int raceId)
+        private void DrawHoveredRaceTooltip(Race r, Vector2 screenPos)
+        {
+            const float tipW = 320f;
+            const float pad = 10f;
+            const float innerW = tipW - pad * 2f;
+
+            string desc = !string.IsNullOrEmpty(r.description) ? r.description : "";
+            string perk = !string.IsNullOrEmpty(r.perkDescription) ? r.perkDescription : "";
+            string stats = FormatRaceBonuses(r);
+
+            float headerH = 54f;
+            float descH = string.IsNullOrEmpty(desc) ? 0f : _tooltipBodyStyle.CalcHeight(new GUIContent(desc), innerW) + 6f;
+            float perkH = string.IsNullOrEmpty(perk) ? 0f : _tooltipPerkStyle.CalcHeight(new GUIContent(perk), innerW) + 6f;
+            float statsH = string.IsNullOrEmpty(stats) ? 0f : _tooltipStatStyle.CalcHeight(new GUIContent(stats), innerW) + 4f;
+            float tipH = pad * 2f + headerH + descH + perkH + statsH + 6f;
+
+            float x = screenPos.x + 18f;
+            float y = screenPos.y + 18f;
+            if (x + tipW > Screen.width - 8f) x = screenPos.x - tipW - 14f;
+            if (y + tipH > Screen.height - 8f) y = Screen.height - tipH - 8f;
+            x = Mathf.Clamp(x, 6f, Mathf.Max(6f, Screen.width - tipW - 6f));
+            y = Mathf.Clamp(y, 6f, Mathf.Max(6f, Screen.height - tipH - 6f));
+
+            Rect tipRect = new Rect(x, y, tipW, tipH);
+            GUI.Window(TooltipWindowId, tipRect, id =>
+            {
+                Rect full = new Rect(0, 0, tipRect.width, tipRect.height);
+                GUI.DrawTexture(full, _texTooltipBg);
+                DrawRectOutline(full, _texBorderGold, 1.5f);
+
+                float cy = pad;
+                Rect portRect = new Rect(pad, cy, 48f, 48f);
+                DrawSprite(portRect, r.sprite);
+                GUI.Label(new Rect(pad + 56f, cy + 6f, innerW - 56f, 40f), r.name, _tooltipTitleStyle);
+                cy += headerH;
+
+                if (!string.IsNullOrEmpty(desc))
+                {
+                    float h = _tooltipBodyStyle.CalcHeight(new GUIContent(desc), innerW);
+                    GUI.Label(new Rect(pad, cy, innerW, h + 2f), desc, _tooltipBodyStyle);
+                    cy += h + 6f;
+                }
+                if (!string.IsNullOrEmpty(perk))
+                {
+                    float h = _tooltipPerkStyle.CalcHeight(new GUIContent(perk), innerW);
+                    GUI.Label(new Rect(pad, cy, innerW, h + 2f), perk, _tooltipPerkStyle);
+                    cy += h + 6f;
+                }
+                if (!string.IsNullOrEmpty(stats))
+                {
+                    float h = _tooltipStatStyle.CalcHeight(new GUIContent(stats), innerW);
+                    GUI.Label(new Rect(pad, cy, innerW, h + 2f), stats, _tooltipStatStyle);
+                }
+            }, "", _tooltipBoxStyle);
+            GUI.BringWindowToFront(TooltipWindowId);
+        }
+
+        private static string FormatRaceBonuses(Race r)
+        {
+            List<string> lines = new List<string>();
+            if (r.startResourceBonuses != null && r.startResourceBonuses.Count >= 3)
+            {
+                List<string> res = new List<string>();
+                if (r.startResourceBonuses[0] != 0) res.Add("Drewno " + Signed(r.startResourceBonuses[0]));
+                if (r.startResourceBonuses[1] != 0) res.Add("Jedzenie " + Signed(r.startResourceBonuses[1]));
+                if (r.startResourceBonuses[2] != 0) res.Add("Złoto " + Signed(r.startResourceBonuses[2]));
+                if (res.Count > 0) lines.Add("Startowe zasoby: " + string.Join(", ", res.ToArray()));
+            }
+
+            List<string> mults = new List<string>();
+            if (r.workSpeedFactor != 1000 && r.workSpeedFactor > 0) mults.Add("Praca: " + (r.workSpeedFactor / 10) + "%");
+            if (r.killLootFactor != 1000 && r.killLootFactor > 0) mults.Add("Łup: " + (r.killLootFactor / 10) + "%");
+            if (r.techPriceFactor != 1000 && r.techPriceFactor > 0) mults.Add("Koszt tech.: " + (r.techPriceFactor / 10) + "%");
+            if (mults.Count > 0) lines.Add(string.Join("  |  ", mults.ToArray()));
+
+            if (r.startThings != null && r.startThings.Count > 0)
+            {
+                List<string> units = new List<string>();
+                for (int i = 0; i < r.startThings.Count && units.Count < 4; i++)
+                {
+                    ThingPack tp = r.startThings[i];
+                    if (tp == null || tp.thingType == null || string.IsNullOrEmpty(tp.thingType.name)) continue;
+                    string cnt = tp.countMin == tp.countMax ? tp.countMin.ToString() : (tp.countMin + "-" + tp.countMax);
+                    units.Add(cnt + "x " + tp.thingType.name);
+                }
+                if (units.Count > 0) lines.Add("Start: " + string.Join(", ", units.ToArray()));
+            }
+
+            return string.Join("\n", lines.ToArray());
+        }
+
+        private static string Signed(int v) => v > 0 ? ("+" + v) : v.ToString();
+
+        private static void DrawSprite(Rect dest, Sprite sp)
+        {
+            if (sp == null || sp.texture == null)
+            {
+                GUI.Box(dest, "?");
+                return;
+            }
+            Texture2D tex = sp.texture;
+            if (tex.width <= 0 || tex.height <= 0)
+            {
+                GUI.Box(dest, "?");
+                return;
+            }
+            Rect tr = sp.textureRect;
+            if (tr.width <= 0 || tr.height <= 0)
+            {
+                GUI.DrawTexture(dest, tex, ScaleMode.ScaleToFit, true);
+                return;
+            }
+
+            float aspect = tr.width / tr.height;
+            float drawW = dest.width;
+            float drawH = dest.height;
+            if (drawW / drawH > aspect) drawW = drawH * aspect;
+            else drawH = drawW / aspect;
+            Rect fit = new Rect(dest.x + (dest.width - drawW) * 0.5f, dest.y + (dest.height - drawH) * 0.5f, drawW, drawH);
+            Rect uv = new Rect(tr.x / tex.width, tr.y / tex.height, tr.width / tex.width, tr.height / tex.height);
+            GUI.DrawTextureWithTexCoords(fit, tex, uv, true);
+        }
+
+        private static void DrawRectOutline(Rect r, Texture2D tex, float t)
+        {
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, t), tex);
+            GUI.DrawTexture(new Rect(r.x, r.yMax - t, r.width, t), tex);
+            GUI.DrawTexture(new Rect(r.x, r.y, t, r.height), tex);
+            GUI.DrawTexture(new Rect(r.xMax - t, r.y, t, r.height), tex);
+        }
+
+        private static List<LobbyPlayerSlot> BuildFallbackSlots(SessionState s, LobbyStatePacket lobby)
+        {
+            List<LobbyPlayerSlot> list = new List<LobbyPlayerSlot>();
+            list.Add(new LobbyPlayerSlot
+            {
+                PeerId = 0,
+                PlayerId = ProtocolConstants.HostPlayerId,
+                Name = s.DisplayHostName,
+                RaceId = lobby.HostRaceId,
+                Ready = true,
+                IsHost = true
+            });
+            if (s.PeerConnected && !string.IsNullOrEmpty(s.DisplayClientName))
+            {
+                list.Add(new LobbyPlayerSlot
+                {
+                    PeerId = 1,
+                    PlayerId = AllianceRules.GetPlayerIdForSlot(lobby.Mode, 1),
+                    Name = s.DisplayClientName,
+                    RaceId = lobby.ClientRaceId,
+                    Ready = lobby.ClientReady,
+                    IsHost = false
+                });
+            }
+            return list;
+        }
+
+        private Race FindRaceById(int raceId)
         {
             General g = _mgr.GeneralRef;
             if (g != null && g.manageContent != null && g.manageContent.races != null && raceId >= 0 && raceId < g.manageContent.races.Count)
             {
-                Race r = g.manageContent.races[raceId];
-                if (r != null && !string.IsNullOrEmpty(r.name)) return r.name;
+                return g.manageContent.races[raceId];
             }
-            return "#" + raceId;
+            return null;
         }
 
         private static string MapSizeLabelFor(int size)

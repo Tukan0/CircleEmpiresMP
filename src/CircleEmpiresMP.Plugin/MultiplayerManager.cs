@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using CircleEmpiresMP.Protocol;
 using UnityEngine;
@@ -15,6 +16,7 @@ namespace CircleEmpiresMP.Plugin
         public LanDiscovery Discovery { get; private set; }
         public LobbyUI LobbyUi { get; private set; }
         public StatusHud Hud { get; private set; }
+        public UiInputBlocker InputBlocker { get; private set; }
         public HostWorldSync HostSync { get; private set; }
         public ClientWorldSync ClientSync { get; private set; }
         public HostCommandHandler CmdHandler { get; private set; }
@@ -26,6 +28,7 @@ namespace CircleEmpiresMP.Plugin
         private float _pingTimer;
         private bool _autoStarted;
         private uint _nextClientCmdSeq;
+        private float _lastLobbyPingBroadcast;
 
         public General GeneralRef
         {
@@ -48,6 +51,8 @@ namespace CircleEmpiresMP.Plugin
             Discovery = new LanDiscovery(msg => MpLog.Info(msg));
             LobbyUi = new LobbyUI(this);
             Hud = new StatusHud(this);
+            InputBlocker = gameObject.AddComponent<UiInputBlocker>();
+            InputBlocker.Init(this);
             HostSync = new HostWorldSync(this);
             ClientSync = new ClientWorldSync(this);
             CmdHandler = new HostCommandHandler(this);
@@ -77,9 +82,18 @@ namespace CircleEmpiresMP.Plugin
                 Session.Lobby.Mode = Config.Mode;
                 Session.Lobby.MapSize = Config.MapSize;
                 Session.Lobby.AiCount = Config.AiCount;
-                if (Config.AutoRole == "host") Session.Lobby.HostRaceId = Config.RaceId;
-                if (Config.AutoRole == "client") Session.Lobby.ClientRaceId = Config.RaceId;
+                if (Config.AutoRole == "host")
+                {
+                    Session.Lobby.HostRaceId = Config.RaceId;
+                    if (!string.IsNullOrEmpty(Config.Nick)) Session.Lobby.HostName = ModSettings.SanitizeNick(Config.Nick, "Host");
+                }
+                if (Config.AutoRole == "client")
+                {
+                    Session.Lobby.ClientRaceId = Config.RaceId;
+                    if (!string.IsNullOrEmpty(Config.Nick)) Session.Lobby.ClientName = ModSettings.SanitizeNick(Config.Nick, "AutoClient");
+                }
             }
+            Session.RebuildLobbyPlayersList();
             VerifyHarness.Init(Config.VerifyScenario);
 
             MpLog.Info("MultiplayerManager initialized (Protocol v" + ProtocolConstants.ProtocolVersion + ").");
@@ -90,6 +104,7 @@ namespace CircleEmpiresMP.Plugin
             if (Transport == null) return;
 
             LobbyUi.Update();
+            if (InputBlocker != null) InputBlocker.SyncState();
 
             Transport.Poll(OnPeerConnected, OnPeerDisconnected, OnPacketReceived);
 
@@ -99,7 +114,15 @@ namespace CircleEmpiresMP.Plugin
                 if (_pingTimer >= 1.5f)
                 {
                     _pingTimer = 0f;
-                    Transport.Send(PacketType.Ping, new PingPongPacket { TimestampTicks = Stopwatch.GetTimestamp() }.ToBytes());
+                    byte[] pingBytes = new PingPongPacket { TimestampTicks = Stopwatch.GetTimestamp() }.ToBytes();
+                    if (Session.IsHost)
+                    {
+                        Transport.Broadcast(PacketType.Ping, pingBytes);
+                    }
+                    else if (Session.IsClient)
+                    {
+                        Transport.SendTo(0, PacketType.Ping, pingBytes);
+                    }
                 }
             }
 
@@ -125,8 +148,9 @@ namespace CircleEmpiresMP.Plugin
                 }
                 else if (Config.AutoRole == "client")
                 {
-                    MpLog.Info("[AUTO] Starting client connecting to " + Config.Ip + ":" + Config.Port);
-                    StartClient(Config.Ip, Config.Port, "AutoClient");
+                    string nick = !string.IsNullOrEmpty(Config.Nick) ? Config.Nick : "AutoClient";
+                    MpLog.Info("[AUTO] Starting client '" + nick + "' connecting to " + Config.Ip + ":" + Config.Port);
+                    StartClient(Config.Ip, Config.Port, nick);
                 }
             }
 
@@ -137,20 +161,24 @@ namespace CircleEmpiresMP.Plugin
         {
             if (LobbyUi != null) LobbyUi.Draw();
             if (Hud != null) Hud.Draw();
+            if (InputBlocker != null) InputBlocker.SyncState();
         }
 
         public void StartHost(int port)
         {
             Session.DisconnectReason = "";
             Session.Role = MpRole.Host;
+            Session.LocalPeerId = 0;
             Session.HostPort = port;
+            Session.Peers.Clear();
             Session.PeerConnected = false;
             Session.HandshakeComplete = false;
             Session.Lobby.ClientReady = false;
             Session.Lobby.HostName = ModSettings.SanitizeNick(Session.Lobby.HostName, ModSettings.PlayerName);
             Session.LobbyChat.Clear();
-            Session.AddChatLine("[System] Pokój utworzony na porcie TCP " + port + ".");
-            Session.StatusText = "Hosting :" + port;
+            Session.AddChatLine("[System] Pokój utworzony na porcie TCP " + port + " (maks. " + ProtocolConstants.MaxHumanPlayers + " graczy).");
+            Session.StatusText = "Hosting :" + port + " (1/" + ProtocolConstants.MaxHumanPlayers + ")";
+            Session.RebuildLobbyPlayersList();
             Transport.StartHost(port);
 
             if (ModSettings.BroadcastLan && string.IsNullOrEmpty(Config.AutoRole) && Discovery != null)
@@ -172,8 +200,8 @@ namespace CircleEmpiresMP.Plugin
                 MapSize = l.MapSize,
                 Difficulty = l.Difficulty,
                 AiCount = l.AiCount,
-                PlayerCount = (byte)(Session.PeerConnected ? 2 : 1),
-                MaxPlayers = 2,
+                PlayerCount = (byte)Mathf.Min(ProtocolConstants.MaxHumanPlayers, 1 + Session.HandshakeClientsCount),
+                MaxPlayers = ProtocolConstants.MaxHumanPlayers,
                 InMatch = Session.IsInMatch,
                 HostName = Session.DisplayHostName,
                 RoomName = room
@@ -192,6 +220,8 @@ namespace CircleEmpiresMP.Plugin
             if (Discovery != null) Discovery.Stop();
             Session.DisconnectReason = "";
             Session.Role = MpRole.Client;
+            Session.LocalPeerId = 0;
+            Session.Peers.Clear();
             Session.PeerConnected = false;
             Session.HandshakeComplete = false;
             Session.Lobby.ClientName = nick;
@@ -206,6 +236,8 @@ namespace CircleEmpiresMP.Plugin
             if (Discovery != null) Discovery.Stop();
             Transport.Stop();
             Session.Role = MpRole.None;
+            Session.LocalPeerId = 0;
+            Session.Peers.Clear();
             Session.PeerConnected = false;
             Session.HandshakeComplete = false;
             Session.StatusText = "Idle";
@@ -219,6 +251,53 @@ namespace CircleEmpiresMP.Plugin
                 ClientSync.Reset();
                 CmdHandler.Reset();
                 Stats.Reset();
+            }
+        }
+
+        public void KickPeer(int peerId)
+        {
+            if (!Session.IsHost || Session.IsInMatch) return;
+            PeerSlotState peer;
+            if (!Session.Peers.TryGetValue(peerId, out peer)) return;
+            string kickedName = !string.IsNullOrEmpty(peer.Name) ? peer.Name : ("Peer#" + peerId);
+            Transport.SendTo(peerId, PacketType.HelloAck, new HelloAckPacket
+            {
+                Accepted = false,
+                ProtocolVersion = ProtocolConstants.ProtocolVersion,
+                Message = "Zostałeś wyrzucony przez Hosta.",
+                AssignedPeerId = 0
+            }.ToBytes());
+            Transport.DisconnectPeer(peerId, "Kicked by host");
+            Session.Peers.Remove(peerId);
+            HostSync.RemovePeer(peerId);
+            Session.PeerConnected = Session.HandshakeClientsCount > 0;
+            Session.HandshakeComplete = Session.PeerConnected;
+            Session.RebuildLobbyPlayersList();
+            UpdateHostStatusText();
+            BroadcastSystemChat(kickedName + " został wyrzucony z pokoju.");
+            BroadcastLobbyState();
+        }
+
+        private void UpdateHostStatusText()
+        {
+            if (!Session.IsHost) return;
+            if (Session.IsInMatch)
+            {
+                Session.StatusText = "In match (" + AllianceRules.GetModeDisplayName(Session.CurrentMode) + ")";
+            }
+            else
+            {
+                Session.StatusText = "Hosting :" + Session.HostPort + " (" + (1 + Session.HandshakeClientsCount) + "/" + ProtocolConstants.MaxHumanPlayers + ")";
+            }
+        }
+
+        private void BroadcastSystemChat(string msg)
+        {
+            string line = "[System] " + msg;
+            Session.AddChatLine(line);
+            if (Session.IsHost && Session.HandshakeClientsCount > 0)
+            {
+                Transport.Broadcast(PacketType.Notice, new NoticePacket { Message = "[CHAT]" + line }.ToBytes());
             }
         }
 
@@ -239,14 +318,16 @@ namespace CircleEmpiresMP.Plugin
 
         public void BroadcastLobbyState()
         {
-            if (!Session.IsHost || !Session.PeerConnected) return;
-            Transport.Send(PacketType.LobbyState, Session.Lobby.ToBytes());
+            if (!Session.IsHost) return;
+            Session.RebuildLobbyPlayersList();
+            if (Session.HandshakeClientsCount == 0) return;
+            Transport.Broadcast(PacketType.LobbyState, Session.Lobby.ToBytes());
         }
 
         public void SendClientLobbyUpdate()
         {
             if (!Session.IsClient || !Session.HandshakeComplete) return;
-            Transport.Send(PacketType.ClientLobbyUpdate, new ClientLobbyUpdatePacket
+            Transport.SendTo(0, PacketType.ClientLobbyUpdate, new ClientLobbyUpdatePacket
             {
                 ClientRaceId = Session.Lobby.ClientRaceId,
                 ClientReady = Session.Lobby.ClientReady,
@@ -256,37 +337,64 @@ namespace CircleEmpiresMP.Plugin
 
         public void SendClientCommand(ClientCommandPacket cmd)
         {
-            if (!Session.IsClientInMatch || !Session.PeerConnected || cmd == null || Session.ClientEliminated) return;
+            if (!Session.IsClientInMatch || !Session.PeerConnected || cmd == null || Session.IsLocalSpectator) return;
             cmd.CmdSeq = ++_nextClientCmdSeq;
             Stats.RecordClientCommandSent(cmd.CmdSeq);
-            Transport.Send(PacketType.ClientCommand, cmd.ToBytes());
+            Transport.SendTo(0, PacketType.ClientCommand, cmd.ToBytes());
         }
 
-        public void SendMatchEnd(byte result, string message)
+        public void SendMatchEndAll(byte result, string message)
         {
             if (!Session.IsHostInMatch || Session.MatchEnded) return;
             Session.MatchEnded = true;
-            MpLog.Info("[HOST] MatchEnd result=" + result + " msg=" + message);
-            Transport.Send(PacketType.MatchEnd, new MatchEndPacket { Result = result, Message = message }.ToBytes());
+            MpLog.Info("[HOST] MatchEndAll result=" + result + " msg=" + message);
+            Transport.Broadcast(PacketType.MatchEnd, new MatchEndPacket { Result = result, Message = message }.ToBytes());
         }
 
-        public void SendClientSpectator(string message)
+        public void SendMatchEndWinner(int winnerPlayerId, string winnerName, string loserMessage, string winnerMessage)
         {
-            if (!Session.IsHostInMatch || Session.ClientEliminated) return;
-            Session.ClientEliminated = true;
-            MpLog.Info("[HOST] Client eliminated -> Spectator Mode: " + message);
-            Transport.Send(PacketType.MatchEnd, new MatchEndPacket { Result = 2, Message = message ?? "" }.ToBytes());
+            if (!Session.IsHostInMatch || Session.MatchEnded) return;
+            Session.MatchEnded = true;
+            MpLog.Info("[HOST] MatchEndWinner winner=P" + winnerPlayerId + " (" + winnerName + ")");
+            List<PeerSlotState> clients = Session.GetHandshakePeersSorted();
+            for (int i = 0; i < clients.Count; i++)
+            {
+                PeerSlotState p = clients[i];
+                bool isWinner = p.PlayerId == winnerPlayerId;
+                Transport.SendTo(p.PeerId, PacketType.MatchEnd, new MatchEndPacket
+                {
+                    Result = (byte)(isWinner ? 1 : 0),
+                    Message = isWinner ? winnerMessage : loserMessage
+                }.ToBytes());
+            }
+        }
+
+        public void SendPeerSpectator(int playerId, string message)
+        {
+            if (!Session.IsHostInMatch || Session.IsPlayerEliminated(playerId)) return;
+            Session.SetPlayerEliminated(playerId, true);
+            string pName = Session.GetPlayerDisplayName(playerId);
+            MpLog.Info("[HOST] Player P" + playerId + " (" + pName + ") eliminated -> Spectator Mode: " + message);
+            byte[] payload = new MatchEndPacket { Result = 2, Message = message ?? "" }.ToBytes();
+            List<PeerSlotState> clients = Session.GetHandshakePeersSorted();
+            for (int i = 0; i < clients.Count; i++)
+            {
+                if (clients[i].PlayerId == playerId)
+                {
+                    Transport.SendTo(clients[i].PeerId, PacketType.MatchEnd, payload);
+                }
+            }
             HostSync.ForceSendImmediate();
         }
 
         public void EnterHostSpectator(General g, string message)
         {
             if (!Session.IsHostInMatch || Session.HostEliminated) return;
-            Session.HostEliminated = true;
+            Session.SetPlayerEliminated(ProtocolConstants.HostPlayerId, true);
             Session.SpectatorMessage = message ?? "";
             MpLog.Info("[HOST] Host eliminated -> Spectator Mode: " + message);
             RevealAllCirclesLocally(g);
-            Transport.Send(PacketType.Notice, new NoticePacket { Message = "Host eliminated -> spectating." }.ToBytes());
+            Transport.Broadcast(PacketType.Notice, new NoticePacket { Message = "Host eliminated -> spectating." }.ToBytes());
         }
 
         public static void RevealAllCirclesLocally(General g)
@@ -337,23 +445,51 @@ namespace CircleEmpiresMP.Plugin
         public void HostStartMatch()
         {
             General g = GeneralRef;
-            if (!Session.IsHost || !Session.HandshakeComplete || g == null) return;
+            if (!Session.IsHost || Session.HandshakeClientsCount == 0 || g == null) return;
 
+            Session.RebuildLobbyPlayersList();
+            List<PeerSlotState> clients = Session.GetHandshakePeersSorted();
             LobbyStatePacket lobby = Session.Lobby;
             MpMode mode = lobby.Mode;
-            int activePlayers = AllianceRules.GetActivePlayersCount(mode, lobby.AiCount);
-            int clientPlayerId = AllianceRules.GetClientPlayerId(mode);
+            int humanCount = mode == MpMode.ArchonCoop ? 1 : Mathf.Min(ProtocolConstants.MaxHumanPlayers, 1 + clients.Count);
+            int maxAi = AllianceRules.GetMaxAiCount(mode, humanCount);
+            if (lobby.AiCount > maxAi) lobby.AiCount = maxAi;
+            int activePlayers = AllianceRules.GetActivePlayersCount(mode, lobby.AiCount, humanCount);
 
             int[] raceIds = new int[ProtocolConstants.PassivePlayersCount + activePlayers];
+            string[] playerNames = new string[8];
+            for (int i = 0; i < 8; i++) playerNames[i] = "";
+
             raceIds[ProtocolConstants.HostPlayerId] = lobby.HostRaceId > 0 ? lobby.HostRaceId : 1;
-            if (mode != MpMode.ArchonCoop && raceIds.Length > ProtocolConstants.SeparateClientPlayerId)
+            if (mode == MpMode.ArchonCoop)
             {
-                raceIds[ProtocolConstants.SeparateClientPlayerId] = lobby.ClientRaceId > 0 ? lobby.ClientRaceId : 2;
+                playerNames[ProtocolConstants.HostPlayerId] = Session.GetArchonJoinedNames();
+            }
+            else
+            {
+                playerNames[ProtocolConstants.HostPlayerId] = Session.DisplayHostName;
+                for (int i = 0; i < clients.Count; i++)
+                {
+                    int pid = clients[i].PlayerId;
+                    if (pid >= ProtocolConstants.FirstActivePlayerId && pid < raceIds.Length)
+                    {
+                        raceIds[pid] = clients[i].RaceId > 0 ? clients[i].RaceId : (2 + i);
+                    }
+                    if (pid >= 0 && pid < playerNames.Length)
+                    {
+                        playerNames[pid] = !string.IsNullOrEmpty(clients[i].Name) ? clients[i].Name : ("Client" + (i + 1));
+                    }
+                }
             }
 
             Session.CurrentMode = mode;
             Session.HostPlayerId = ProtocolConstants.HostPlayerId;
-            Session.ClientPlayerId = clientPlayerId;
+            Session.ClientPlayerId = AllianceRules.GetClientPlayerId(mode);
+            Session.HumanPlayersCount = humanCount;
+            Session.PlayerNames = playerNames;
+            Session.PlayerEliminated = new bool[8];
+            Session.HostEliminated = false;
+            Session.ClientEliminated = false;
             Session.MatchPlayerRaceIds = raceIds;
             Session.MatchEnded = false;
             Session.ApplyingMatchStart = true;
@@ -390,19 +526,28 @@ namespace CircleEmpiresMP.Plugin
                 Session.ApplyingMatchStart = false;
                 Session.IsInMatch = true;
                 CmdHandler.Reset();
+                HostSync.Reset();
                 Stats.Reset();
 
-                MatchStartSnapshotPacket snap = MatchSync.BuildStartSnapshot(this, g);
-                HostSync.PrimeFromStartSnapshot(g, snap);
+                lobby.MatchStarting = true;
                 BroadcastLobbyState();
-                Transport.Send(PacketType.MatchStartSnapshot, snap.ToBytes());
+
+                for (int i = 0; i < clients.Count; i++)
+                {
+                    PeerSlotState peer = clients[i];
+                    HostFogTracker fog;
+                    MatchStartSnapshotPacket snap = MatchSync.BuildStartSnapshot(this, g, peer.PlayerId, out fog);
+                    HostSync.PrimePeerFromStartSnapshot(peer.PeerId, peer.PlayerId, g, snap, fog);
+                    Transport.SendTo(peer.PeerId, PacketType.MatchStartSnapshot, snap.ToBytes());
+                }
 
                 LobbyUi.SetVisible(false);
-                Session.StatusText = "In match (" + AllianceRules.GetModeDisplayName(mode) + ")";
+                UpdateHostStatusText();
                 MpLog.Info("[HOST] Match started: mode=" + mode
+                    + " humans=" + humanCount
+                    + " clients=" + clients.Count
                     + " activePlayers=" + activePlayers
                     + " circles=" + g.circles.Count
-                    + " initialThings=" + snap.InitialThings.Count
                     + " terrainHash=" + MatchSync.ComputeTerrainHash(g));
             }
             catch (Exception ex)
@@ -420,6 +565,18 @@ namespace CircleEmpiresMP.Plugin
             Session.CurrentMode = snap.Mode;
             Session.HostPlayerId = ProtocolConstants.HostPlayerId;
             Session.ClientPlayerId = snap.ClientPlayerId;
+            Session.HumanPlayersCount = snap.HumanPlayersCount > 0 ? snap.HumanPlayersCount : 2;
+            Session.PlayerNames = new string[8];
+            if (snap.PlayerNames != null)
+            {
+                for (int i = 0; i < 8 && i < snap.PlayerNames.Length; i++)
+                {
+                    Session.PlayerNames[i] = snap.PlayerNames[i] ?? "";
+                }
+            }
+            Session.PlayerEliminated = new bool[8];
+            Session.HostEliminated = false;
+            Session.ClientEliminated = false;
             Session.MatchPlayerRaceIds = snap.PlayerRaceIds;
             Session.PendingStartSnapshot = snap;
             Session.MatchEnded = false;
@@ -459,7 +616,7 @@ namespace CircleEmpiresMP.Plugin
 
                 LobbyUi.SetVisible(false);
                 Session.StatusText = "In match (" + AllianceRules.GetModeDisplayName(snap.Mode) + ")";
-                MpLog.Info("[CLIENT] Match started: mode=" + snap.Mode + " clientPlayer=P" + snap.ClientPlayerId);
+                MpLog.Info("[CLIENT] Match started: mode=" + snap.Mode + " clientPlayer=P" + snap.ClientPlayerId + " humans=" + Session.HumanPlayersCount);
             }
             catch (Exception ex)
             {
@@ -469,40 +626,88 @@ namespace CircleEmpiresMP.Plugin
             }
         }
 
-        private void OnPeerConnected(string endpoint)
+        private int PickDefaultRaceForNewClient(int preferredId)
         {
-            Session.PeerConnected = true;
-            Session.DisconnectReason = "";
-            MpLog.Info("Peer connected: " + endpoint);
+            HashSet<int> used = new HashSet<int>();
+            used.Add(Session.Lobby.HostRaceId);
+            foreach (PeerSlotState p in Session.Peers.Values)
+            {
+                if (p != null && p.HandshakeComplete) used.Add(p.RaceId);
+            }
+            if (!used.Contains(preferredId)) return preferredId;
+            for (int id = 1; id < 20; id++)
+            {
+                if (!used.Contains(id)) return id;
+            }
+            return preferredId;
+        }
+
+        private void OnPeerConnected(int peerId, string endpoint)
+        {
+            MpLog.Info("Peer #" + peerId + " connected: " + endpoint);
             if (Session.IsClient)
             {
+                Session.PeerConnected = true;
+                Session.DisconnectReason = "";
                 Session.StatusText = "Handshaking...";
-                Transport.Send(PacketType.Hello, new HelloPacket
+                Transport.SendTo(0, PacketType.Hello, new HelloPacket
                 {
                     ProtocolVersion = ProtocolConstants.ProtocolVersion,
                     PlayerName = Session.Lobby.ClientName
                 }.ToBytes());
             }
-            else
+            else if (Session.IsHost)
             {
-                Session.StatusText = "Peer connected (awaiting Hello)";
+                Session.Peers[peerId] = new PeerSlotState
+                {
+                    PeerId = peerId,
+                    Endpoint = endpoint ?? "",
+                    Name = "Connecting...",
+                    RaceId = PickDefaultRaceForNewClient(2 + Session.HandshakeClientsCount)
+                };
             }
         }
 
-        private void OnPeerDisconnected(string reason)
+        private void OnPeerDisconnected(int peerId, string reason)
         {
-            Session.PeerConnected = false;
-            Session.HandshakeComplete = false;
-            Session.DisconnectReason = "Disconnected: " + reason;
-            Session.StatusText = "Disconnected";
-            MpLog.Warn("Peer disconnected: " + reason);
-            if (Session.IsHost && !Session.IsInMatch)
+            if (Session.IsClient)
             {
-                Session.Lobby.ClientReady = false;
+                Session.PeerConnected = false;
+                Session.HandshakeComplete = false;
+                Session.DisconnectReason = "Disconnected: " + reason;
+                Session.StatusText = "Disconnected";
+                MpLog.Warn("Disconnected from host: " + reason);
+            }
+            else if (Session.IsHost)
+            {
+                PeerSlotState removed;
+                string name = "Gracz";
+                bool wasHandshaked = false;
+                if (Session.Peers.TryGetValue(peerId, out removed))
+                {
+                    wasHandshaked = removed.HandshakeComplete;
+                    if (!string.IsNullOrEmpty(removed.Name)) name = removed.Name;
+                    Session.Peers.Remove(peerId);
+                }
+                HostSync.RemovePeer(peerId);
+                Session.PeerConnected = Session.HandshakeClientsCount > 0;
+                Session.HandshakeComplete = Session.PeerConnected;
+                UpdateHostStatusText();
+                MpLog.Warn("Peer #" + peerId + " (" + name + ") disconnected: " + reason);
+
+                if (wasHandshaked)
+                {
+                    BroadcastSystemChat(name + " opuścił pokój.");
+                    if (!Session.IsInMatch)
+                    {
+                        Session.RebuildLobbyPlayersList();
+                        BroadcastLobbyState();
+                    }
+                }
             }
         }
 
-        private void OnPacketReceived(RawPacket pkt)
+        private void OnPacketReceived(int peerId, RawPacket pkt)
         {
             try
             {
@@ -512,27 +717,61 @@ namespace CircleEmpiresMP.Plugin
                         if (Session.IsHost)
                         {
                             HelloPacket hello = HelloPacket.FromBytes(pkt.Payload);
-                            bool ok = hello.ProtocolVersion == ProtocolConstants.ProtocolVersion;
-                            Transport.Send(PacketType.HelloAck, new HelloAckPacket
+                            string rejectReason = null;
+                            if (hello.ProtocolVersion != ProtocolConstants.ProtocolVersion)
                             {
-                                Accepted = ok,
+                                rejectReason = "Inna wersja protokołu (host v" + ProtocolConstants.ProtocolVersion + ", klient v" + hello.ProtocolVersion + ")";
+                            }
+                            else if (Session.IsInMatch)
+                            {
+                                rejectReason = "Mecz już trwa — nie można dołączyć w trakcie gry.";
+                            }
+                            else if (Session.HandshakeClientsCount >= ProtocolConstants.MaxClients)
+                            {
+                                rejectReason = "Pokój jest pełny (maks. " + ProtocolConstants.MaxHumanPlayers + " graczy).";
+                            }
+
+                            if (rejectReason != null)
+                            {
+                                Transport.SendTo(peerId, PacketType.HelloAck, new HelloAckPacket
+                                {
+                                    Accepted = false,
+                                    ProtocolVersion = ProtocolConstants.ProtocolVersion,
+                                    Message = rejectReason,
+                                    AssignedPeerId = 0
+                                }.ToBytes());
+                                MpLog.Warn("Rejected peer #" + peerId + ": " + rejectReason);
+                                Session.Peers.Remove(peerId);
+                                Transport.DisconnectPeer(peerId, rejectReason);
+                                break;
+                            }
+
+                            PeerSlotState peer;
+                            if (!Session.Peers.TryGetValue(peerId, out peer))
+                            {
+                                peer = new PeerSlotState { PeerId = peerId };
+                                Session.Peers[peerId] = peer;
+                            }
+                            peer.HandshakeComplete = true;
+                            peer.Name = ModSettings.SanitizeNick(hello.PlayerName, "Client" + peerId);
+                            if (peer.RaceId <= 0) peer.RaceId = PickDefaultRaceForNewClient(2 + Session.HandshakeClientsCount);
+
+                            Transport.SendTo(peerId, PacketType.HelloAck, new HelloAckPacket
+                            {
+                                Accepted = true,
                                 ProtocolVersion = ProtocolConstants.ProtocolVersion,
-                                Message = ok ? "OK" : "Protocol version mismatch (host v" + ProtocolConstants.ProtocolVersion + ", client v" + hello.ProtocolVersion + ")"
+                                Message = "OK",
+                                AssignedPeerId = peerId
                             }.ToBytes());
-                            if (ok)
-                            {
-                                Session.HandshakeComplete = true;
-                                Session.Lobby.ClientName = ModSettings.SanitizeNick(hello.PlayerName, "Client");
-                                Session.StatusText = "Client connected";
-                                MpLog.Info("Handshake OK with client '" + Session.Lobby.ClientName + "'");
-                                Session.AddChatLine("[System] " + Session.Lobby.ClientName + " dołączył do pokoju.");
-                                BroadcastLobbyState();
-                            }
-                            else
-                            {
-                                MpLog.Warn("Rejected client due to version mismatch: " + hello.ProtocolVersion);
-                                Disconnect("Client version mismatch");
-                            }
+
+                            Session.PeerConnected = true;
+                            Session.HandshakeComplete = true;
+                            Session.DisconnectReason = "";
+                            Session.RebuildLobbyPlayersList();
+                            UpdateHostStatusText();
+                            MpLog.Info("Handshake OK with peer #" + peerId + " '" + peer.Name + "' (" + (1 + Session.HandshakeClientsCount) + "/" + ProtocolConstants.MaxHumanPlayers + ")");
+                            BroadcastSystemChat(peer.Name + " dołączył do pokoju.");
+                            BroadcastLobbyState();
                         }
                         break;
 
@@ -542,9 +781,10 @@ namespace CircleEmpiresMP.Plugin
                             HelloAckPacket ack = HelloAckPacket.FromBytes(pkt.Payload);
                             if (ack.Accepted)
                             {
+                                Session.LocalPeerId = ack.AssignedPeerId;
                                 Session.HandshakeComplete = true;
                                 Session.StatusText = "Connected to Host";
-                                MpLog.Info("Handshake ACK received (OK).");
+                                MpLog.Info("Handshake ACK received (OK, peerId=" + ack.AssignedPeerId + ").");
                                 SendClientLobbyUpdate();
                             }
                             else
@@ -562,23 +802,40 @@ namespace CircleEmpiresMP.Plugin
                             bool myReady = Session.Lobby.ClientReady;
                             string myName = Session.Lobby.ClientName;
                             Session.Lobby = st;
+                            Session.Lobby.ClientName = myName;
+                            Session.Lobby.ClientReady = myReady;
                             if (st.Mode != MpMode.ArchonCoop)
                             {
                                 Session.Lobby.ClientRaceId = myRace;
                             }
-                            Session.Lobby.ClientReady = myReady;
-                            Session.Lobby.ClientName = myName;
+                            if (st.Players != null)
+                            {
+                                for (int i = 0; i < st.Players.Count; i++)
+                                {
+                                    LobbyPlayerSlot slot = st.Players[i];
+                                    if (slot != null && slot.PeerId == Session.LocalPeerId)
+                                    {
+                                        Session.ClientPlayerId = slot.PlayerId;
+                                        break;
+                                    }
+                                }
+                            }
                         }
                         break;
 
                     case PacketType.ClientLobbyUpdate:
                         if (Session.IsHost)
                         {
-                            ClientLobbyUpdatePacket upd = ClientLobbyUpdatePacket.FromBytes(pkt.Payload);
-                            Session.Lobby.ClientRaceId = upd.ClientRaceId;
-                            Session.Lobby.ClientReady = upd.ClientReady;
-                            Session.Lobby.ClientName = ModSettings.SanitizeNick(upd.ClientName, "Client");
-                            BroadcastLobbyState();
+                            PeerSlotState peer;
+                            if (Session.Peers.TryGetValue(peerId, out peer) && peer.HandshakeComplete)
+                            {
+                                ClientLobbyUpdatePacket upd = ClientLobbyUpdatePacket.FromBytes(pkt.Payload);
+                                if (upd.ClientRaceId > 0) peer.RaceId = upd.ClientRaceId;
+                                peer.Ready = upd.ClientReady;
+                                peer.Name = ModSettings.SanitizeNick(upd.ClientName, peer.Name);
+                                Session.RebuildLobbyPlayersList();
+                                BroadcastLobbyState();
+                            }
                         }
                         break;
 
@@ -603,7 +860,7 @@ namespace CircleEmpiresMP.Plugin
                     case PacketType.ClientCommand:
                         if (Session.IsHostInMatch)
                         {
-                            CmdHandler.Handle(ClientCommandPacket.FromBytes(pkt.Payload));
+                            CmdHandler.Handle(peerId, ClientCommandPacket.FromBytes(pkt.Payload));
                         }
                         break;
 
@@ -614,7 +871,7 @@ namespace CircleEmpiresMP.Plugin
                             General g = GeneralRef;
                             if (end.Result == 2)
                             {
-                                Session.ClientEliminated = true;
+                                Session.SetPlayerEliminated(Session.ClientPlayerId, true);
                                 Session.SpectatorMessage = end.Message ?? "";
                                 MpLog.Info("[CLIENT] Entered Spectator Mode (no Fog of War): " + end.Message);
                                 if (g != null)
@@ -641,13 +898,32 @@ namespace CircleEmpiresMP.Plugin
 
                     case PacketType.Ping:
                         PingPongPacket ping = PingPongPacket.FromBytes(pkt.Payload);
-                        Transport.Send(PacketType.Pong, ping.ToBytes());
+                        Transport.SendTo(peerId, PacketType.Pong, ping.ToBytes());
                         break;
 
                     case PacketType.Pong:
                         PingPongPacket pong = PingPongPacket.FromBytes(pkt.Payload);
-                        double elapsedMs = (Stopwatch.GetTimestamp() - pong.TimestampTicks) * 1000.0 / Stopwatch.Frequency;
-                        Session.PingMs = Mathf.Clamp(Mathf.RoundToInt((float)elapsedMs), 0, 9999);
+                        int ms = Mathf.Clamp(Mathf.RoundToInt((float)((Stopwatch.GetTimestamp() - pong.TimestampTicks) * 1000.0 / Stopwatch.Frequency)), 0, 9999);
+                        if (Session.IsHost)
+                        {
+                            PeerSlotState peer;
+                            if (Session.Peers.TryGetValue(peerId, out peer)) peer.PingMs = ms;
+                            int maxPing = 0;
+                            foreach (PeerSlotState p in Session.Peers.Values)
+                            {
+                                if (p != null && p.HandshakeComplete && p.PingMs > maxPing) maxPing = p.PingMs;
+                            }
+                            Session.PingMs = maxPing;
+                            if (!Session.IsInMatch && Time.unscaledTime - _lastLobbyPingBroadcast >= 2.0f)
+                            {
+                                _lastLobbyPingBroadcast = Time.unscaledTime;
+                                BroadcastLobbyState();
+                            }
+                        }
+                        else
+                        {
+                            Session.PingMs = ms;
+                        }
                         break;
 
                     case PacketType.Notice:
@@ -655,6 +931,11 @@ namespace CircleEmpiresMP.Plugin
                         if (n.Message != null && n.Message.StartsWith("[CHAT]"))
                         {
                             Session.AddChatLine(n.Message.Substring(6));
+                            if (Session.IsHost)
+                            {
+                                // Relay chat message to all other connected clients
+                                Transport.Broadcast(PacketType.Notice, pkt.Payload, peerId);
+                            }
                         }
                         else
                         {
@@ -665,7 +946,7 @@ namespace CircleEmpiresMP.Plugin
             }
             catch (Exception ex)
             {
-                MpLog.Error("Error handling packet " + pkt.Type + ": " + ex);
+                MpLog.Error("Error handling packet " + pkt.Type + " from peer #" + peerId + ": " + ex);
             }
         }
 

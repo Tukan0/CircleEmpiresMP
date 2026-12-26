@@ -14,7 +14,9 @@ namespace CircleEmpiresMP.Plugin
         public int AiCount = 0;
         public uint Seed = 0;
         public string LogPath = "";
-        public string VerifyScenario = ""; // "", "archon", "pvp", "coop"
+        public string VerifyScenario = ""; // "", "archon", "pvp", "coop", "pvp3"
+        public string Nick = "";
+        public int ExpectedClients = 1;
 
         public static CliConfig Parse(string[] args)
         {
@@ -63,6 +65,12 @@ namespace CircleEmpiresMP.Plugin
                         break;
                     case "-mp-verify":
                         if (next != null) { cfg.VerifyScenario = next.ToLowerInvariant(); i++; }
+                        break;
+                    case "-mp-nick":
+                        if (next != null) { cfg.Nick = next; i++; }
+                        break;
+                    case "-mp-expected-clients":
+                        if (next != null) { int ec; if (int.TryParse(next, out ec) && ec >= 1 && ec <= 3) cfg.ExpectedClients = ec; i++; }
                         break;
                 }
             }

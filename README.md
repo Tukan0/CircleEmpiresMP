@@ -25,19 +25,21 @@ Select one of three multiplayer modes inside the in-game lobby (Main Menu or pre
 
 | Mode | Relationship | Economy & Research | Fog of War | Goal |
 | :--- | :--- | :--- | :--- | :--- |
-| **Archon Co-op** | Shared empire vs AI | Shared | Shared | Defeat the AI / complete map goal together |
-| **Separate Empires — PvP (1v1)** | Enemies (separate starts) | Independent | Per-player | Eliminate the opponent or capture all circles |
-| **Separate Empires — Allied Co-op** | Allies vs AI (separate starts) | Independent | Per-player | Defeat the AI / boss together as allies |
+| **Archon Co-op** | Shared empire vs AI (2–4 players) | Shared | Shared | Defeat the AI / complete map goal together |
+| **Separate Empires — PvP** | Enemies (2–4 player FFA) | Independent | Per-player | Eliminate rivals or capture all circles |
+| **Separate Empires — Allied Co-op** | Allies vs AI (2–4 players) | Independent | Per-player | Defeat the AI / boss together as allies |
 
-- **Archon Co-op:** Host and Client co-pilot the exact same kingdom — shared resources, circles, research, selection, and orders (movement, attacks, recruitment, construction, upgrades).
-- **Separate Empires — PvP (1v1):** Each player starts in a separate corner circle with their own leader, economy (wood / food / gold), unit selection, research, and Fog of War. Players fight each other directly and can capture each other's circles.
-- **Separate Empires — Allied Co-op:** Each player commands an independent kingdom with their own leader, economy, selection, and Fog of War. Friendly fire, splash damage, and negative status effects against allies are disabled; allies cannot capture each other's circles, and allied gates open for partner units. Defeat only triggers when **both** allied empires fall.
+- **Archon Co-op:** Host and Clients (up to 4 total) co-pilot the exact same kingdom — shared resources, circles, research, selection, and orders (movement, attacks, recruitment, construction, upgrades).
+- **Separate Empires — PvP (2–4 players FFA):** Each player starts in a separate corner circle with their own leader, economy (wood / food / gold), unit selection, research, and Fog of War. Eliminated players enter Spectator Mode with full map visibility while the match continues.
+- **Separate Empires — Allied Co-op (2–4 players):** Each player commands an independent kingdom with their own leader, economy, selection, and Fog of War. Friendly fire, splash damage, and negative status effects against allies are disabled; allies cannot capture each other's circles, and allied gates open for partner units. Defeat only triggers when **all** allied empires fall.
 
 ---
 
 ## Key Features
 
-- **Host-authoritative TCP networking** on default port **`25565`** with length-prefixed framing and mod version verification.
+- **Up to 4 players simultaneously:** Host + up to 3 Clients (`P4–P7`) with per-client Fog of War, independent economy, Spectator Mode on elimination, and Host kick controls.
+- **Full Lobby Browser & Persistence (`F8`):** Automatic LAN / Radmin VPN / ZeroTier discovery (`UDP 25566`), saved nicknames/settings, lobby chat, Copy IP button, **modal input blocking** (clicking the lobby never clicks underlying game buttons), **leader portraits**, and **floating hover tooltips** showing descriptions, perks, starting bonuses, and units.
+- **Host-authoritative TCP networking** on default port **`25565`** with length-prefixed framing and mod version verification (`Protocol v4`).
 - **Smooth synchronization:** 20 Hz delta snapshots, client-side linear interpolation for units and projectiles, walk/attack animation synchronization, and melee/ranged/particle attack visuals.
 - **Multi-build support:** Clients can continuously place units and buildings without selection resets.
 - **Per-player Fog of War & throttling:** Dedicated Fog of War tracking in Separate Empires modes with reduced update frequency for hidden circles on large maps.

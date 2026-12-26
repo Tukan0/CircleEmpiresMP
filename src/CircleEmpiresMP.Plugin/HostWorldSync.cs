@@ -29,25 +29,51 @@ namespace CircleEmpiresMP.Plugin
             public bool EverDiscovered;
         }
 
-        private readonly MultiplayerManager _mgr;
-        public readonly HostFogTracker FogTracker = new HostFogTracker();
+        private struct TickThingEntry
+        {
+            public Thing Thing;
+            public uint NetId;
+            public int CircleIdx;
+            public ThingCache Cache;
+        }
 
-        private readonly Dictionary<uint, ThingCache> _thingCache = new Dictionary<uint, ThingCache>();
+        private sealed class PeerSyncSession
+        {
+            public int PeerId;
+            public int PlayerId;
+            public HostFogTracker FogTracker = new HostFogTracker();
+            public readonly Dictionary<uint, ThingCache> ThingCache = new Dictionary<uint, ThingCache>();
+            public CircleCache[] CircleCache = new CircleCache[0];
+            public PlayerEconomyData EcoCache;
+            public readonly List<ArrowVisualEvent> PendingArrows = new List<ArrowVisualEvent>();
+            public readonly List<AttackVisualEvent> PendingAttacks = new List<AttackVisualEvent>();
+            public readonly HashSet<int> NewlyRevealedCircles = new HashSet<int>();
+            public uint Seq;
+            public bool Initialized;
+        }
+
+        private readonly MultiplayerManager _mgr;
+        private readonly Dictionary<int, PeerSyncSession> _peers = new Dictionary<int, PeerSyncSession>();
         private readonly Dictionary<Circle, int> _circleToIdx = new Dictionary<Circle, int>();
-        private CircleCache[] _circleCache = new CircleCache[0];
-        private PlayerEconomyData _ecoCache;
-        private readonly List<ArrowVisualEvent> _pendingArrows = new List<ArrowVisualEvent>();
-        private readonly List<AttackVisualEvent> _pendingAttacks = new List<AttackVisualEvent>();
+        private readonly List<TickThingEntry> _tickThings = new List<TickThingEntry>(512);
         private readonly HashSet<uint> _seenThisTick = new HashSet<uint>();
         private readonly List<uint> _removedIds = new List<uint>();
-        private readonly HashSet<int> _newlyRevealedCircles = new HashSet<int>();
 
         private float _snapshotAccum;
         private float _timeSinceLastSend;
-        private uint _seq;
-        private bool _initialized;
 
-        public uint LastSeq => _seq;
+        public uint LastSeq
+        {
+            get
+            {
+                uint max = 0;
+                foreach (PeerSyncSession ps in _peers.Values)
+                {
+                    if (ps.Seq > max) max = ps.Seq;
+                }
+                return max;
+            }
+        }
 
         public HostWorldSync(MultiplayerManager mgr)
         {
@@ -56,44 +82,57 @@ namespace CircleEmpiresMP.Plugin
 
         public void Reset()
         {
-            _thingCache.Clear();
+            _peers.Clear();
             _circleToIdx.Clear();
-            _circleCache = new CircleCache[0];
-            _ecoCache = null;
-            _pendingArrows.Clear();
-            _pendingAttacks.Clear();
+            _tickThings.Clear();
             _seenThisTick.Clear();
             _removedIds.Clear();
-            _newlyRevealedCircles.Clear();
             _snapshotAccum = 0f;
             _timeSinceLastSend = 0f;
-            _seq = 0;
-            _initialized = false;
         }
 
-        public void PrimeFromStartSnapshot(General g, MatchStartSnapshotPacket startSnap)
+        public void RemovePeer(int peerId)
         {
-            Reset();
+            _peers.Remove(peerId);
+        }
+
+        public void PrimePeerFromStartSnapshot(int peerId, int playerId, General g, MatchStartSnapshotPacket startSnap, HostFogTracker initialFog)
+        {
             int cCount = g.circles.Count;
-            _circleCache = new CircleCache[cCount];
-            for (int i = 0; i < cCount; i++)
+            if (_circleToIdx.Count != cCount)
             {
-                if (g.circles[i] != null) _circleToIdx[g.circles[i]] = i;
+                _circleToIdx.Clear();
+                for (int i = 0; i < cCount; i++)
+                {
+                    if (g.circles[i] != null) _circleToIdx[g.circles[i]] = i;
+                }
             }
+
+            PeerSyncSession ps = new PeerSyncSession
+            {
+                PeerId = peerId,
+                PlayerId = playerId,
+                FogTracker = initialFog ?? new HostFogTracker(),
+                CircleCache = new CircleCache[cCount],
+                EcoCache = CloneEco(startSnap.ClientEconomy),
+                Initialized = true
+            };
+
             for (int i = 0; i < startSnap.Circles.Count && i < cCount; i++)
             {
                 CircleInitData ci = startSnap.Circles[i];
-                _circleCache[i] = new CircleCache
+                ps.CircleCache[i] = new CircleCache
                 {
                     OwnerId = ci.OwnerId,
                     Visible = ci.VisibleToClient,
                     EverDiscovered = ci.EverDiscoveredByClient
                 };
             }
+
             for (int i = 0; i < startSnap.InitialThings.Count; i++)
             {
                 ThingSpawnData ts = startSnap.InitialThings[i];
-                _thingCache[ts.NetId] = new ThingCache
+                ps.ThingCache[ts.NetId] = new ThingCache
                 {
                     X = ts.X,
                     Y = ts.Y,
@@ -112,44 +151,50 @@ namespace CircleEmpiresMP.Plugin
                     ResourceAmountTotal = ts.ResourceAmountTotal
                 };
             }
-            _ecoCache = CloneEco(startSnap.ClientEconomy);
-            _initialized = true;
+
+            _peers[peerId] = ps;
         }
 
         public void QueueArrowEvent(ThingType tt, V2Int startPos, V2Int endPos, Circle startCircle = null, Circle endCircle = null)
         {
-            if (!_initialized || tt == null || startPos == null || endPos == null) return;
-            if (_pendingArrows.Count >= 50) return;
-
+            if (_peers.Count == 0 || tt == null || startPos == null || endPos == null) return;
             int sIdx = GetCircleIndex(startCircle);
             int eIdx = GetCircleIndex(endCircle);
-            if (sIdx >= 0 && !FogTracker.IsVisible(sIdx) && (eIdx < 0 || !FogTracker.IsVisible(eIdx)))
-            {
-                return;
-            }
-
-            _pendingArrows.Add(new ArrowVisualEvent
+            ArrowVisualEvent ev = new ArrowVisualEvent
             {
                 ThingTypeId = tt.id,
                 StartX = startPos.x,
                 StartY = startPos.y,
                 EndX = endPos.x,
                 EndY = endPos.y
-            });
+            };
+            foreach (PeerSyncSession ps in _peers.Values)
+            {
+                if (!ps.Initialized || ps.PendingArrows.Count >= 50) continue;
+                if (sIdx >= 0 && !ps.FogTracker.IsVisible(sIdx) && (eIdx < 0 || !ps.FogTracker.IsVisible(eIdx)))
+                {
+                    continue;
+                }
+                ps.PendingArrows.Add(ev);
+            }
         }
 
         public void QueueAttackEvent(Thing attacker, Thing target)
         {
-            if (!_initialized || attacker == null || attacker.permaId <= 0) return;
-            if (_pendingAttacks.Count >= 60) return;
+            if (_peers.Count == 0 || attacker == null || attacker.permaId <= 0) return;
             int cIdx = GetCircleIndex(attacker.circle);
             int tIdx = target != null ? GetCircleIndex(target.circle) : -1;
-            if (cIdx >= 0 && !FogTracker.IsVisible(cIdx) && (tIdx < 0 || !FogTracker.IsVisible(tIdx))) return;
-            _pendingAttacks.Add(new AttackVisualEvent
+            AttackVisualEvent ev = new AttackVisualEvent
             {
                 AttackerNetId = (uint)attacker.permaId,
                 TargetNetId = (target != null && target.permaId > 0) ? (uint)target.permaId : 0u
-            });
+            };
+            foreach (PeerSyncSession ps in _peers.Values)
+            {
+                if (!ps.Initialized || ps.PendingAttacks.Count >= 60) continue;
+                if (cIdx >= 0 && !ps.FogTracker.IsVisible(cIdx) && (tIdx < 0 || !ps.FogTracker.IsVisible(tIdx))) continue;
+                ps.PendingAttacks.Add(ev);
+            }
         }
 
         public void ForceSendImmediate()
@@ -177,73 +222,30 @@ namespace CircleEmpiresMP.Plugin
 
         public void Update(float unscaledDt)
         {
-            if (!_initialized || !_mgr.Session.IsHostInMatch || !_mgr.Session.PeerConnected) return;
+            if (_peers.Count == 0 || !_mgr.Session.IsHostInMatch || !_mgr.Session.PeerConnected) return;
             General g = _mgr.GeneralRef;
             if (g == null) return;
 
             _snapshotAccum += unscaledDt;
             _timeSinceLastSend += unscaledDt;
             if (_snapshotAccum < ProtocolConstants.SnapshotIntervalSeconds) return;
-            if (_mgr.Transport != null && _mgr.Transport.OutgoingQueueCount >= 6)
-            {
-                // Backpressure: prevent stale snapshot backlog during Radmin VPN / network stalls
-                _snapshotAccum = ProtocolConstants.SnapshotIntervalSeconds;
-                return;
-            }
+
             int deltaMs = Mathf.RoundToInt(_timeSinceLastSend * 1000f);
             _snapshotAccum = 0f;
             _timeSinceLastSend = 0f;
 
-            FogTracker.Update(g, _mgr.Session.CurrentMode, _mgr.Session.ClientPlayerId, deltaMs, _mgr.Session.ClientEliminated);
-
-            uint seq = ++_seq;
-
-            WorldDeltaSnapshotPacket pkt = new WorldDeltaSnapshotPacket
+            // Shared circle index table
+            if (_circleToIdx.Count != g.circles.Count)
             {
-                Seq = seq,
-                LevelDuration = g.levelDuration,
-                IsPaused = g.isPaused > 0,
-                LastProcessedCmdSeq = _mgr.CmdHandler.LastProcessedCmdSeq
-            };
-
-            // 1. Circles first so we know which circles just became visible to Client
-            _newlyRevealedCircles.Clear();
-            int visCircleCount = 0;
-            if (_circleCache.Length != g.circles.Count)
-            {
-                _circleCache = new CircleCache[g.circles.Count];
                 _circleToIdx.Clear();
                 for (int i = 0; i < g.circles.Count; i++)
                 {
                     if (g.circles[i] != null) _circleToIdx[g.circles[i]] = i;
                 }
             }
-            for (int i = 0; i < g.circles.Count; i++)
-            {
-                Circle c = g.circles[i];
-                if (c == null) continue;
-                int ownerId = c.owner != null ? c.owner.id : 0;
-                bool vis = FogTracker.IsVisible(i);
-                if (vis) visCircleCount++;
-                bool ever = FogTracker.IsEverDiscovered(i);
-                if (vis && !_circleCache[i].Visible)
-                {
-                    _newlyRevealedCircles.Add(i);
-                }
-                if (ownerId != _circleCache[i].OwnerId || vis != _circleCache[i].Visible || ever != _circleCache[i].EverDiscovered)
-                {
-                    _circleCache[i] = new CircleCache { OwnerId = ownerId, Visible = vis, EverDiscovered = ever };
-                    pkt.CircleDeltas.Add(new CircleDeltaData
-                    {
-                        CircleIdx = i,
-                        OwnerId = ownerId,
-                        VisibleToClient = vis,
-                        EverDiscoveredByClient = ever
-                    });
-                }
-            }
 
-            // 2. Entities (full 20 Hz for visible circles; hidden FoW circles only send owner/circle transitions)
+            // Single shared scan of allThings for all connected clients
+            _tickThings.Clear();
             _seenThisTick.Clear();
             for (int i = 0; i < g.allThings.Count; i++)
             {
@@ -258,17 +260,93 @@ namespace CircleEmpiresMP.Plugin
                     Circle fallback = g.CircleWithPoint(t.currentPos.x, t.currentPos.y, 0) ?? g.ClosestCircleToPoint(t.currentPos.x, t.currentPos.y);
                     if (fallback != null) cIdx = GetCircleIndex(fallback);
                 }
-                ThingCache cur = BuildThingCache(g, t, cIdx);
-                ThingCache prev;
-                if (!_thingCache.TryGetValue(netId, out prev))
+                _tickThings.Add(new TickThingEntry
                 {
-                    _thingCache[netId] = cur;
-                    pkt.SpawnedThings.Add(BuildSpawnData(g, t, cur, netId));
+                    Thing = t,
+                    NetId = netId,
+                    CircleIdx = cIdx,
+                    Cache = BuildThingCache(g, t, cIdx)
+                });
+            }
+
+            MpMode mode = _mgr.Session.CurrentMode;
+            foreach (PeerSyncSession ps in _peers.Values)
+            {
+                if (!ps.Initialized) continue;
+
+                // Per-peer backpressure so one slow/stalled VPN client never blocks the others
+                if (_mgr.Transport != null && _mgr.Transport.GetPeerOutgoingQueueCount(ps.PeerId) >= 6)
+                {
+                    continue;
+                }
+
+                SendDeltaToPeer(g, mode, ps, deltaMs);
+            }
+        }
+
+        private void SendDeltaToPeer(General g, MpMode mode, PeerSyncSession ps, int deltaMs)
+        {
+            bool spectating = _mgr.Session.IsPlayerEliminated(ps.PlayerId);
+            ps.FogTracker.Update(g, mode, ps.PlayerId, deltaMs, spectating);
+
+            uint seq = ++ps.Seq;
+            WorldDeltaSnapshotPacket pkt = new WorldDeltaSnapshotPacket
+            {
+                Seq = seq,
+                LevelDuration = g.levelDuration,
+                IsPaused = g.isPaused > 0,
+                LastProcessedCmdSeq = _mgr.CmdHandler.GetLastProcessedCmdSeq(ps.PeerId)
+            };
+
+            // 1. Circles
+            ps.NewlyRevealedCircles.Clear();
+            int visCircleCount = 0;
+            if (ps.CircleCache.Length != g.circles.Count)
+            {
+                ps.CircleCache = new CircleCache[g.circles.Count];
+            }
+            for (int i = 0; i < g.circles.Count; i++)
+            {
+                Circle c = g.circles[i];
+                if (c == null) continue;
+                int ownerId = c.owner != null ? c.owner.id : 0;
+                bool vis = ps.FogTracker.IsVisible(i);
+                if (vis) visCircleCount++;
+                bool ever = ps.FogTracker.IsEverDiscovered(i);
+                if (vis && !ps.CircleCache[i].Visible)
+                {
+                    ps.NewlyRevealedCircles.Add(i);
+                }
+                if (ownerId != ps.CircleCache[i].OwnerId || vis != ps.CircleCache[i].Visible || ever != ps.CircleCache[i].EverDiscovered)
+                {
+                    ps.CircleCache[i] = new CircleCache { OwnerId = ownerId, Visible = vis, EverDiscovered = ever };
+                    pkt.CircleDeltas.Add(new CircleDeltaData
+                    {
+                        CircleIdx = i,
+                        OwnerId = ownerId,
+                        VisibleToClient = vis,
+                        EverDiscoveredByClient = ever
+                    });
+                }
+            }
+
+            // 2. Entities tailored to this peer's Fog of War
+            for (int i = 0; i < _tickThings.Count; i++)
+            {
+                TickThingEntry entry = _tickThings[i];
+                uint netId = entry.NetId;
+                int cIdx = entry.CircleIdx;
+                ThingCache cur = entry.Cache;
+                ThingCache prev;
+                if (!ps.ThingCache.TryGetValue(netId, out prev))
+                {
+                    ps.ThingCache[netId] = cur;
+                    pkt.SpawnedThings.Add(BuildSpawnData(g, entry.Thing, cur, netId));
                 }
                 else
                 {
-                    bool isVisible = cIdx >= 0 && FogTracker.IsVisible(cIdx);
-                    bool justRevealed = cIdx >= 0 && _newlyRevealedCircles.Contains(cIdx);
+                    bool isVisible = cIdx >= 0 && ps.FogTracker.IsVisible(cIdx);
+                    bool justRevealed = cIdx >= 0 && ps.NewlyRevealedCircles.Contains(cIdx);
 
                     ushort mask = 0;
                     if (cur.PlayerId != prev.PlayerId) mask |= ThingDirtyFlags.PlayerId;
@@ -303,7 +381,7 @@ namespace CircleEmpiresMP.Plugin
                         if ((mask & ThingDirtyFlags.Status) != 0) { prev.StatusFlags = cur.StatusFlags; }
                         if ((mask & ThingDirtyFlags.Carry) != 0) { prev.CarryTypeId = cur.CarryTypeId; prev.CarryAmount = cur.CarryAmount; }
                         if ((mask & ThingDirtyFlags.Extra) != 0) { prev.ExtraLives = cur.ExtraLives; prev.ResourceAmountTotal = cur.ResourceAmountTotal; }
-                        _thingCache[netId] = prev;
+                        ps.ThingCache[netId] = prev;
 
                         pkt.UpdatedThings.Add(new ThingDeltaData
                         {
@@ -330,45 +408,42 @@ namespace CircleEmpiresMP.Plugin
             }
 
             _removedIds.Clear();
-            foreach (uint cachedId in _thingCache.Keys)
+            foreach (uint cachedId in ps.ThingCache.Keys)
             {
-                if (!_seenThisTick.Contains(cachedId))
-                {
-                    _removedIds.Add(cachedId);
-                }
+                if (!_seenThisTick.Contains(cachedId)) _removedIds.Add(cachedId);
             }
             for (int i = 0; i < _removedIds.Count; i++)
             {
-                _thingCache.Remove(_removedIds[i]);
+                ps.ThingCache.Remove(_removedIds[i]);
                 pkt.DestroyedNetIds.Add(_removedIds[i]);
             }
 
-            // 3. Client Economy (compact delta: omit unchanged tech/lock/build bitmaps)
-            int cid = _mgr.Session.ClientPlayerId;
+            // 3. Economy for this peer's player ID
+            int cid = ps.PlayerId;
             if (cid >= 0 && cid < g.players.Count && g.players[cid] != null)
             {
                 PlayerEconomyData curEco = BuildEconomyData(g.players[cid]);
-                if (!EcoEqual(_ecoCache, curEco))
+                if (!EcoEqual(ps.EcoCache, curEco))
                 {
-                    pkt.ClientEconomy = BuildEconomyDelta(_ecoCache, curEco);
-                    _ecoCache = CloneEco(curEco);
+                    pkt.ClientEconomy = BuildEconomyDelta(ps.EcoCache, curEco);
+                    ps.EcoCache = CloneEco(curEco);
                 }
             }
 
-            // 4. Arrows & Attack Visuals
-            if (_pendingArrows.Count > 0)
+            // 4. Visual Events
+            if (ps.PendingArrows.Count > 0)
             {
-                pkt.Arrows.AddRange(_pendingArrows);
-                _pendingArrows.Clear();
+                pkt.Arrows.AddRange(ps.PendingArrows);
+                ps.PendingArrows.Clear();
             }
-            if (_pendingAttacks.Count > 0)
+            if (ps.PendingAttacks.Count > 0)
             {
-                pkt.Attacks.AddRange(_pendingAttacks);
-                _pendingAttacks.Clear();
+                pkt.Attacks.AddRange(ps.PendingAttacks);
+                ps.PendingAttacks.Clear();
             }
 
             byte[] payload = pkt.ToBytes();
-            _mgr.Transport.Send(PacketType.WorldDeltaSnapshot, payload);
+            _mgr.Transport.SendTo(ps.PeerId, PacketType.WorldDeltaSnapshot, payload);
             if (_mgr.Stats != null)
             {
                 _mgr.Stats.RecordHostSnapshot(payload.Length, pkt.UpdatedThings.Count, pkt.SpawnedThings.Count, pkt.DestroyedNetIds.Count, visCircleCount, g.circles.Count, pkt.Arrows.Count, pkt.Attacks.Count);

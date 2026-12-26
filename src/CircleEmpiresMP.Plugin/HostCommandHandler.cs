@@ -1,15 +1,26 @@
 using System.Collections.Generic;
 using CircleEmpiresMP.Protocol;
-using UnityEngine;
 
 namespace CircleEmpiresMP.Plugin
 {
     public class HostCommandHandler
     {
         private readonly MultiplayerManager _mgr;
+        private readonly Dictionary<int, uint> _lastCmdSeqByPeer = new Dictionary<int, uint>();
 
         public int ExecutedCommands { get; private set; }
-        public uint LastProcessedCmdSeq { get; private set; }
+        public uint LastProcessedCmdSeq
+        {
+            get
+            {
+                uint max = 0;
+                foreach (uint seq in _lastCmdSeqByPeer.Values)
+                {
+                    if (seq > max) max = seq;
+                }
+                return max;
+            }
+        }
 
         public HostCommandHandler(MultiplayerManager mgr)
         {
@@ -19,16 +30,26 @@ namespace CircleEmpiresMP.Plugin
         public void Reset()
         {
             ExecutedCommands = 0;
-            LastProcessedCmdSeq = 0;
+            _lastCmdSeqByPeer.Clear();
         }
 
-        public void Handle(ClientCommandPacket cmd)
+        public uint GetLastProcessedCmdSeq(int peerId)
+        {
+            uint seq;
+            return _lastCmdSeqByPeer.TryGetValue(peerId, out seq) ? seq : 0u;
+        }
+
+        public void Handle(int peerId, ClientCommandPacket cmd)
         {
             if (!_mgr.Session.IsHostInMatch || cmd == null) return;
             General g = _mgr.GeneralRef;
             if (g == null) return;
 
-            int cid = _mgr.Session.ClientPlayerId;
+            PeerSlotState peer;
+            if (!_mgr.Session.Peers.TryGetValue(peerId, out peer) || peer == null || !peer.HandshakeComplete) return;
+            if (_mgr.Session.IsPlayerEliminated(peer.PlayerId)) return;
+
+            int cid = peer.PlayerId;
             if (cid < 0 || cid >= g.players.Count) return;
             Player clientPlayer = g.players[cid];
             if (clientPlayer == null) return;
@@ -56,13 +77,18 @@ namespace CircleEmpiresMP.Plugin
                     case ClientCommandType.TogglePause:
                         if (cmd.Int1 > 0) g.Pause();
                         else g.UnPause();
-                        MpLog.Info("[HOST-CMD] Pause set to " + g.isPaused + " by client.");
+                        MpLog.Info("[HOST-CMD] Pause set to " + g.isPaused + " by peer#" + peerId + " (P" + cid + ").");
                         break;
                 }
             }
 
             ExecutedCommands++;
-            if (cmd.CmdSeq > LastProcessedCmdSeq) LastProcessedCmdSeq = cmd.CmdSeq;
+            uint prev = GetLastProcessedCmdSeq(peerId);
+            if (cmd.CmdSeq > prev)
+            {
+                _lastCmdSeqByPeer[peerId] = cmd.CmdSeq;
+                peer.LastProcessedCmdSeq = cmd.CmdSeq;
+            }
             _mgr.HostSync.ForceSendImmediate();
         }
 

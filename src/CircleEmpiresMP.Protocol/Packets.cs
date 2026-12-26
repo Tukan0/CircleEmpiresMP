@@ -90,6 +90,7 @@ namespace CircleEmpiresMP.Protocol
         public bool Accepted;
         public ushort ProtocolVersion;
         public string Message;
+        public int AssignedPeerId;
 
         public byte[] ToBytes()
         {
@@ -98,6 +99,7 @@ namespace CircleEmpiresMP.Protocol
                 bw.Write(Accepted);
                 bw.Write(ProtocolVersion);
                 bw.Write(Message ?? "");
+                bw.Write(AssignedPeerId);
             });
         }
 
@@ -107,8 +109,45 @@ namespace CircleEmpiresMP.Protocol
             {
                 Accepted = br.ReadBoolean(),
                 ProtocolVersion = br.ReadUInt16(),
-                Message = br.ReadString()
+                Message = br.ReadString(),
+                AssignedPeerId = br.ReadInt32()
             });
+        }
+    }
+
+    public class LobbyPlayerSlot
+    {
+        public int PeerId;
+        public int PlayerId;
+        public string Name;
+        public int RaceId;
+        public bool Ready;
+        public int PingMs;
+        public bool IsHost;
+
+        public void Write(BinaryWriter bw)
+        {
+            bw.Write(PeerId);
+            bw.Write(PlayerId);
+            bw.Write(Name ?? "");
+            bw.Write(RaceId);
+            bw.Write(Ready);
+            bw.Write(PingMs);
+            bw.Write(IsHost);
+        }
+
+        public static LobbyPlayerSlot Read(BinaryReader br)
+        {
+            return new LobbyPlayerSlot
+            {
+                PeerId = br.ReadInt32(),
+                PlayerId = br.ReadInt32(),
+                Name = br.ReadString(),
+                RaceId = br.ReadInt32(),
+                Ready = br.ReadBoolean(),
+                PingMs = br.ReadInt32(),
+                IsHost = br.ReadBoolean()
+            };
         }
     }
 
@@ -127,6 +166,8 @@ namespace CircleEmpiresMP.Protocol
         public string HostName;
         public string ClientName;
         public bool MatchStarting;
+        public int MaxPlayers = ProtocolConstants.MaxHumanPlayers;
+        public List<LobbyPlayerSlot> Players = new List<LobbyPlayerSlot>();
 
         public byte[] ToBytes()
         {
@@ -145,26 +186,44 @@ namespace CircleEmpiresMP.Protocol
                 bw.Write(HostName ?? "");
                 bw.Write(ClientName ?? "");
                 bw.Write(MatchStarting);
+                bw.Write(MaxPlayers);
+                int count = Players != null ? Players.Count : 0;
+                bw.Write(count);
+                for (int i = 0; i < count; i++)
+                {
+                    Players[i].Write(bw);
+                }
             });
         }
 
         public static LobbyStatePacket FromBytes(byte[] data)
         {
-            return PacketFraming.Deserialize(data, br => new LobbyStatePacket
+            return PacketFraming.Deserialize(data, br =>
             {
-                Mode = (MpMode)br.ReadByte(),
-                GameModeId = br.ReadInt32(),
-                MapSize = br.ReadInt32(),
-                Difficulty = br.ReadInt32(),
-                AiCount = br.ReadInt32(),
-                AiDifficultyIndex = br.ReadInt32(),
-                Seed = br.ReadUInt32(),
-                HostRaceId = br.ReadInt32(),
-                ClientRaceId = br.ReadInt32(),
-                ClientReady = br.ReadBoolean(),
-                HostName = br.ReadString(),
-                ClientName = br.ReadString(),
-                MatchStarting = br.ReadBoolean()
+                LobbyStatePacket p = new LobbyStatePacket
+                {
+                    Mode = (MpMode)br.ReadByte(),
+                    GameModeId = br.ReadInt32(),
+                    MapSize = br.ReadInt32(),
+                    Difficulty = br.ReadInt32(),
+                    AiCount = br.ReadInt32(),
+                    AiDifficultyIndex = br.ReadInt32(),
+                    Seed = br.ReadUInt32(),
+                    HostRaceId = br.ReadInt32(),
+                    ClientRaceId = br.ReadInt32(),
+                    ClientReady = br.ReadBoolean(),
+                    HostName = br.ReadString(),
+                    ClientName = br.ReadString(),
+                    MatchStarting = br.ReadBoolean(),
+                    MaxPlayers = br.ReadInt32()
+                };
+                int count = br.ReadInt32();
+                p.Players = new List<LobbyPlayerSlot>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    p.Players.Add(LobbyPlayerSlot.Read(br));
+                }
+                return p;
             });
         }
     }
@@ -539,8 +598,10 @@ namespace CircleEmpiresMP.Protocol
         public uint Seed;
         public int ClientPlayerId;
         public int BossCircleIdx;
+        public int HumanPlayersCount = 2;
         public int[] PlayerRaceIds = new int[0];
         public int[] PlayerStartCircleIdxs = new int[0];
+        public string[] PlayerNames = new string[0];
         public List<CircleInitData> Circles = new List<CircleInitData>();
         public List<ConnectionInitData> Connections = new List<ConnectionInitData>();
         public List<ThingSpawnData> InitialThings = new List<ThingSpawnData>();
@@ -560,6 +621,7 @@ namespace CircleEmpiresMP.Protocol
                 bw.Write(Seed);
                 bw.Write(ClientPlayerId);
                 bw.Write(BossCircleIdx);
+                bw.Write(HumanPlayersCount);
 
                 int pCount = PlayerRaceIds != null ? PlayerRaceIds.Length : 0;
                 bw.Write(pCount);
@@ -568,6 +630,10 @@ namespace CircleEmpiresMP.Protocol
                 int sCount = PlayerStartCircleIdxs != null ? PlayerStartCircleIdxs.Length : 0;
                 bw.Write(sCount);
                 for (int i = 0; i < sCount; i++) bw.Write(PlayerStartCircleIdxs[i]);
+
+                int nCount = PlayerNames != null ? PlayerNames.Length : 0;
+                bw.Write(nCount);
+                for (int i = 0; i < nCount; i++) bw.Write(PlayerNames[i] ?? "");
 
                 bw.Write(Circles.Count);
                 for (int i = 0; i < Circles.Count; i++) Circles[i].Write(bw);
@@ -599,7 +665,8 @@ namespace CircleEmpiresMP.Protocol
                     VictoryCondition = br.ReadInt32(),
                     Seed = br.ReadUInt32(),
                     ClientPlayerId = br.ReadInt32(),
-                    BossCircleIdx = br.ReadInt32()
+                    BossCircleIdx = br.ReadInt32(),
+                    HumanPlayersCount = br.ReadInt32()
                 };
 
                 int pCount = br.ReadInt32();
@@ -609,6 +676,10 @@ namespace CircleEmpiresMP.Protocol
                 int sCount = br.ReadInt32();
                 p.PlayerStartCircleIdxs = new int[sCount];
                 for (int i = 0; i < sCount; i++) p.PlayerStartCircleIdxs[i] = br.ReadInt32();
+
+                int nCount = br.ReadInt32();
+                p.PlayerNames = new string[nCount];
+                for (int i = 0; i < nCount; i++) p.PlayerNames[i] = br.ReadString();
 
                 int cCount = br.ReadInt32();
                 for (int i = 0; i < cCount; i++) p.Circles.Add(CircleInitData.Read(br));

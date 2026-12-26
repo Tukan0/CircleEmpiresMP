@@ -47,12 +47,12 @@ namespace CircleEmpiresMP.Plugin
             General g = _mgr.GeneralRef;
             if (g == null) return;
 
-            // HOST auto-start once client handshake finishes
-            if (s.IsHost && !s.IsInMatch && s.HandshakeComplete && _phase == 0 && _timer > 1.0f)
+            // HOST auto-start once expected clients finish handshake
+            if (s.IsHost && !s.IsInMatch && s.HandshakeClientsCount >= _mgr.Config.ExpectedClients && _phase == 0 && _timer > 1.2f)
             {
                 _phase = 1;
                 _timer = 0f;
-                MpLog.Info("[VERIFY] Host starting match for scenario=" + _scenario);
+                MpLog.Info("[VERIFY] Host starting match for scenario=" + _scenario + " clients=" + s.HandshakeClientsCount);
                 _mgr.HostStartMatch();
                 return;
             }
@@ -61,6 +61,7 @@ namespace CircleEmpiresMP.Plugin
 
             if (_scenario == "archon") UpdateArchon(s, g);
             else if (_scenario == "pvp") UpdatePvP(s, g);
+            else if (_scenario == "pvp3") UpdatePvP3(s, g);
             else if (_scenario == "coop") UpdateCoop(s, g);
         }
 
@@ -311,6 +312,132 @@ namespace CircleEmpiresMP.Plugin
                         + " hiddenVisibleBugCount=" + hiddenVisibleBugCount
                         + " cmdRttMs=" + _mgr.Stats.LastCmdRttMs);
                     MpLog.Info(ok ? "[VERIFY][CLIENT] PASS:PVP" : "[VERIFY][CLIENT] FAIL:PVP");
+                    _done = true;
+                }
+            }
+        }
+
+        private void UpdatePvP3(SessionState s, General g)
+        {
+            if (s.IsHost)
+            {
+                if (_phase == 1 && _timer > 0.8f)
+                {
+                    _phase = 2;
+                    _timer = 0f;
+                    Player p4 = g.players.Count > 4 ? g.players[4] : null;
+                    Player p5 = g.players.Count > 5 ? g.players[5] : null;
+                    Player p6 = g.players.Count > 6 ? g.players[6] : null;
+                    bool distinctStarts = p4 != null && p5 != null && p6 != null
+                        && p4.startCircle != null && p5.startCircle != null && p6.startCircle != null
+                        && p4.startCircle != p5.startCircle && p4.startCircle != p6.startCircle && p5.startCircle != p6.startCircle;
+                    int spriteCount = 0;
+                    if (g.manageContent != null && g.manageContent.races != null)
+                    {
+                        for (int i = 0; i < g.manageContent.races.Count; i++)
+                        {
+                            Race r = g.manageContent.races[i];
+                            if (r != null && r.selectableByPlayer > 0 && r.sprite != null) spriteCount++;
+                        }
+                    }
+                    MpLog.Info("[VERIFY][HOST] PVP3 PhaseA distinctStarts=" + distinctStarts
+                        + " humans=" + s.HumanPlayersCount
+                        + " p4Start=" + (p4 != null && p4.startCircle != null ? g.circles.IndexOf(p4.startCircle) : -1)
+                        + " p5Start=" + (p5 != null && p5.startCircle != null ? g.circles.IndexOf(p5.startCircle) : -1)
+                        + " p6Start=" + (p6 != null && p6.startCircle != null ? g.circles.IndexOf(p6.startCircle) : -1)
+                        + " races=" + (p4 != null ? p4.race.id : -1) + "/" + (p5 != null ? p5.race.id : -1) + "/" + (p6 != null ? p6.race.id : -1)
+                        + " names=" + s.GetPlayerDisplayName(4) + "/" + s.GetPlayerDisplayName(5) + "/" + s.GetPlayerDisplayName(6)
+                        + " raceSprites=" + spriteCount);
+
+                    if (distinctStarts)
+                    {
+                        ThingType combatType = FindCombatType(g);
+                        Thing hf = g.generateMap.CreateThing(p4.startCircle.currentPos.x - 400, p4.startCircle.currentPos.y, combatType, p4.startCircle, p4, null, 1, 0, 0, 0);
+                        Thing c5 = g.generateMap.CreateThing(p4.startCircle.currentPos.x + 350, p4.startCircle.currentPos.y - 200, combatType, p4.startCircle, p5, null, 1, 0, 0, 0);
+                        Thing c6 = g.generateMap.CreateThing(p4.startCircle.currentPos.x + 350, p4.startCircle.currentPos.y + 200, combatType, p4.startCircle, p6, null, 1, 0, 0, 0);
+                        _hostTestFighterId = hf != null ? (uint)hf.permaId : 0;
+                        _initialHpSum = (hf != null ? hf.hp : 0) + (c5 != null ? c5.hp : 0) + (c6 != null ? c6.hp : 0);
+                    }
+                    else
+                    {
+                        MpLog.Info("[VERIFY][HOST] FAIL:PVP3 (starts not distinct)");
+                        _done = true;
+                    }
+                }
+                else if (_phase == 2 && _timer > 6.5f)
+                {
+                    Player p4 = g.players[4];
+                    Player p5 = g.players[5];
+                    Player p6 = g.players[6];
+                    bool distinctStarts = p4.startCircle != p5.startCircle && p4.startCircle != p6.startCircle && p5.startCircle != p6.startCircle;
+                    bool blockerReady = _mgr.InputBlocker != null;
+                    bool ok = distinctStarts && _mgr.CmdHandler.ExecutedCommands >= 2 && s.HandshakeClientsCount == 2 && blockerReady;
+                    MpLog.Info("[VERIFY][HOST] PVP3 PhaseB clients=" + s.HandshakeClientsCount
+                        + " executedCmds=" + _mgr.CmdHandler.ExecutedCommands
+                        + " snapshotsSent=" + _mgr.HostSync.LastSeq
+                        + " blockerReady=" + blockerReady);
+                    MpLog.Info(ok ? "[VERIFY][HOST] PASS:PVP3" : "[VERIFY][HOST] FAIL:PVP3");
+                    _done = true;
+                }
+            }
+            else if (s.IsClient)
+            {
+                if (_phase == 0 && _timer > 0.8f)
+                {
+                    _phase = 1;
+                    _timer = 0f;
+                    int myId = s.ClientPlayerId;
+                    Player me = (myId >= 0 && myId < g.players.Count) ? g.players[myId] : null;
+                    Player host = g.players[4];
+                    bool hostHidden = host.startCircle != null && host.startCircle.isVisible == 0;
+                    bool separateStarts = me != null && me.startCircle != null && host.startCircle != me.startCircle;
+                    ThingType buyType = FindAffordableMobile(g, me);
+                    if (buyType != null && me != null && me.startCircle != null)
+                    {
+                        _mgr.SendClientCommand(new ClientCommandPacket
+                        {
+                            CommandType = ClientCommandType.Buy,
+                            X = me.startCircle.currentPos.x + 200,
+                            Y = me.startCircle.currentPos.y + 200,
+                            Int1 = buyType.id,
+                            Int2 = g.circles.IndexOf(me.startCircle),
+                            Byte1 = 99
+                        });
+                    }
+                    MpLog.Info("[VERIFY][CLIENT] PVP3 PhaseA myId=P" + myId
+                        + " localPlayer=P" + (g.locallyControlledPlayer != null ? g.locallyControlledPlayer.id : -1)
+                        + " humans=" + s.HumanPlayersCount
+                        + " hostHidden=" + hostHidden
+                        + " separateStarts=" + separateStarts
+                        + " buySent=" + (buyType != null ? buyType.name : "NONE"));
+                }
+                else if (_phase == 1 && _timer > 6.0f)
+                {
+                    int myId = s.ClientPlayerId;
+                    int hiddenVisibleBugCount = 0;
+                    if (g.allThings != null)
+                    {
+                        for (int ti = 0; ti < g.allThings.Count; ti++)
+                        {
+                            Thing t = g.allThings[ti];
+                            if (t != null && t.hasBeenDestroyed == 0 && t.circle != null && t.circle.isVisible > 0 && t.visualGroup != null && !t.visualGroup.activeSelf)
+                            {
+                                hiddenVisibleBugCount++;
+                            }
+                        }
+                    }
+                    bool ok = g.locallyControlledPlayer != null
+                        && g.locallyControlledPlayer.id == myId
+                        && (myId == 5 || myId == 6)
+                        && _mgr.ClientSync.ReceivedSnapshots >= 10
+                        && hiddenVisibleBugCount == 0
+                        && _mgr.InputBlocker != null;
+                    MpLog.Info("[VERIFY][CLIENT] PVP3 PhaseB myId=P" + myId
+                        + " snapshots=" + _mgr.ClientSync.ReceivedSnapshots
+                        + " entities=" + _mgr.Registry.Count
+                        + " hiddenVisibleBugCount=" + hiddenVisibleBugCount
+                        + " names=" + s.GetPlayerDisplayName(4) + "/" + s.GetPlayerDisplayName(5) + "/" + s.GetPlayerDisplayName(6));
+                    MpLog.Info(ok ? "[VERIFY][CLIENT] PASS:PVP3" : "[VERIFY][CLIENT] FAIL:PVP3");
                     _done = true;
                 }
             }

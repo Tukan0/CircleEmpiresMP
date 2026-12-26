@@ -25,19 +25,21 @@ Przed rozpoczęciem meczu w lobby moda (Menu Główne lub klawisz **`F8`**) Host
 
 | Tryb | Relacja między graczami | Ekonomia i badania | Mgła wojny | Cel rozgrywki |
 | :--- | :--- | :--- | :--- | :--- |
-| **Archon Co-op** | Wspólne imperium vs AI | Wspólna | Wspólna | Wspólne pokonanie AI / realizacja celu mapy |
-| **Osobne Imperia — PvP (1v1)** | Wrogowie (osobne starty) | Osobna | Osobna dla gracza | Eliminacja przeciwnika lub zdobycie wszystkich kół |
-| **Osobne Imperia — Sojusz (Co-op)** | Sojusznicy vs AI (osobne starty) | Osobna | Osobna dla gracza | Wspólne pokonanie AI / bossa |
+| **Archon Co-op** | Wspólne imperium vs AI (2–4 graczy) | Wspólna | Wspólna | Wspólne pokonanie AI / realizacja celu mapy |
+| **Osobne Imperia — PvP** | Wrogowie (FFA 2–4 graczy) | Osobna | Osobna dla gracza | Eliminacja rywali lub zdobycie wszystkich kół |
+| **Osobne Imperia — Sojusz (Co-op)** | Sojusznicy vs AI (2–4 graczy) | Osobna | Osobna dla gracza | Wspólne pokonanie AI / bossa |
 
-- **Archon Co-op:** Host i Klient wspólnie sterują tym samym królestwem — współdzielą zasoby, koła, badania, selekcję i rozkazy (ruch, atak, rekrutacja, budowa, ulepszenia).
-- **Osobne Imperia — PvP (1v1):** Każdy gracz startuje w osobnym narożnym kole z własnym liderem, ekonomią (drewno / jedzenie / złoto), selekcją, badaniami i mgłą wojny. Gracze walczą ze sobą bezpośrednio i mogą przejmować swoje koła.
-- **Osobne Imperia — Sojusz (Co-op):** Każdy gracz prowadzi niezależne królestwo z własnym liderem, ekonomią, selekcją i mgłą wojny. Friendly fire, obrażenia obszarowe (splash) i negatywne statusy wobec sojusznika są wyłączone; sojusznicy nie przejmują nawzajem swoich kół, a bramy sojusznika otwierają się dla jednostek partnera. Porażka następuje dopiero po upadku **obu** imperiów.
+- **Archon Co-op:** Host i Klienci (do 4 osób łącznie) wspólnie sterują tym samym królestwem — współdzielą zasoby, koła, badania, selekcję i rozkazy (ruch, atak, rekrutacja, budowa, ulepszenia).
+- **Osobne Imperia — PvP (FFA 2–4 graczy):** Każdy gracz startuje w osobnym narożnym kole z własnym liderem, ekonomią (drewno / jedzenie / złoto), selekcją, badaniami i mgłą wojny. Wyeliminowani gracze przechodzą w tryb obserwatora bez mgły wojny.
+- **Osobne Imperia — Sojusz (Co-op, 2–4 graczy):** Każdy gracz prowadzi niezależne królestwo z własnym liderem, ekonomią, selekcją i mgłą wojny. Friendly fire, obrażenia obszarowe (splash) i negatywne statusy wobec sojusznika są wyłączone; sojusznicy nie przejmują nawzajem swoich kół, a bramy sojusznika otwierają się dla jednostek partnera. Porażka następuje dopiero po upadku **wszystkich** imperiów.
 
 ---
 
 ## Najważniejsze funkcje
 
-- **Autorytatywny transport TCP** na domyślnym porcie **`25565`** z ramkowaniem pakietów i sprawdzaniem wersji moda.
+- **Do 4 graczy jednocześnie:** Host + do 3 Klientów (`P4–P7`) z niezależną mgłą wojny, osobną ekonomią, trybem obserwatora po eliminacji oraz możliwością wyrzucenia gracza przez Hosta.
+- **Pełnoprawne lobby i wyszukiwarka (`F8`):** automatyczne wykrywanie gier w LAN / Radmin VPN / ZeroTier (`UDP 25566`), zapisywane nicki i ustawienia, czat w lobby, przycisk Kopiuj IP, **blokowanie klikania przycisków gry pod oknem lobby**, **portrety liderów** oraz **opisy z bonusami przy najechaniu myszką**.
+- **Autorytatywny transport TCP** na domyślnym porcie **`25565`** z ramkowaniem pakietów i sprawdzaniem wersji moda (`Protokół v4`).
 - **Płynna synchronizacja:** snapshoty deltowe 20 Hz, liniowa interpolacja ruchu jednostek i pocisków po stronie klienta, synchronizacja animacji chodzenia/ataku oraz wizualizacji ataków wręcz, dystansowych i cząsteczkowych.
 - **Obsługa multi-build:** Klient może stawiać kolejne jednostki i budynki bez resetowania zaznaczenia.
 - **Osobna mgła wojny i throttling:** dedykowane śledzenie mgły wojny w trybach *Osobne Imperia* oraz ograniczenie częstotliwości aktualizacji ukrytych kół na dużych mapach.

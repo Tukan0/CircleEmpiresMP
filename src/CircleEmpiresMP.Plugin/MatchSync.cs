@@ -6,14 +6,17 @@ namespace CircleEmpiresMP.Plugin
 {
     public static class MatchSync
     {
-        public static MatchStartSnapshotPacket BuildStartSnapshot(MultiplayerManager mgr, General g)
+        public static MatchStartSnapshotPacket BuildStartSnapshot(MultiplayerManager mgr, General g, int clientPlayerId, out HostFogTracker fogTracker)
         {
             SessionState s = mgr.Session;
-            mgr.HostSync.FogTracker.Reset(g.circles.Count);
-            mgr.HostSync.FogTracker.Update(g, s.CurrentMode, s.ClientPlayerId, 0);
+            fogTracker = new HostFogTracker();
+            fogTracker.Reset(g.circles.Count);
+            fogTracker.Update(g, s.CurrentMode, clientPlayerId, 0);
 
             int[] raceIds = new int[g.players.Count];
             int[] startCircleIdxs = new int[g.players.Count];
+            string[] names = new string[8];
+            for (int i = 0; i < 8; i++) names[i] = s.PlayerNames != null && i < s.PlayerNames.Length ? (s.PlayerNames[i] ?? "") : "";
             for (int i = 0; i < g.players.Count; i++)
             {
                 Player p = g.players[i];
@@ -31,10 +34,12 @@ namespace CircleEmpiresMP.Plugin
                 AiDifficultyIndex = g.activeAIDifficultyIndex,
                 VictoryCondition = g.victoryCondition,
                 Seed = g.seed,
-                ClientPlayerId = s.ClientPlayerId,
+                ClientPlayerId = clientPlayerId,
                 BossCircleIdx = g.bossCircle != null ? g.circles.IndexOf(g.bossCircle) : -1,
+                HumanPlayersCount = s.HumanPlayersCount,
                 PlayerRaceIds = raceIds,
-                PlayerStartCircleIdxs = startCircleIdxs
+                PlayerStartCircleIdxs = startCircleIdxs,
+                PlayerNames = names
             };
 
             for (int i = 0; i < g.circles.Count; i++)
@@ -49,8 +54,8 @@ namespace CircleEmpiresMP.Plugin
                     Difficulty = c.difficulty,
                     Richness = c.richness,
                     OwnerId = c.owner != null ? c.owner.id : 0,
-                    VisibleToClient = mgr.HostSync.FogTracker.IsVisible(i),
-                    EverDiscoveredByClient = mgr.HostSync.FogTracker.IsEverDiscovered(i)
+                    VisibleToClient = fogTracker.IsVisible(i),
+                    EverDiscoveredByClient = fogTracker.IsEverDiscovered(i)
                 });
             }
 
@@ -73,10 +78,9 @@ namespace CircleEmpiresMP.Plugin
                 snap.InitialThings.Add(HostWorldSync.BuildSpawnData(g, t));
             }
 
-            int cid = s.ClientPlayerId;
-            if (cid >= 0 && cid < g.players.Count && g.players[cid] != null)
+            if (clientPlayerId >= 0 && clientPlayerId < g.players.Count && g.players[clientPlayerId] != null)
             {
-                snap.ClientEconomy = HostWorldSync.BuildEconomyData(g.players[cid]);
+                snap.ClientEconomy = HostWorldSync.BuildEconomyData(g.players[clientPlayerId]);
             }
 
             return snap;
