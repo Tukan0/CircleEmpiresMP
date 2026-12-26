@@ -1,107 +1,116 @@
-# Circle Empires — Mod Multiplayer (LAN / Direct IP)
+# Circle Empires — Multiplayer Mod
 
-Kompletny mod multiplayer dla gry **Circle Empires** (wersja GOG, Unity `2018.3.0f2`, x86, Mono legacy `.NET 3.5`), oparty o **BepInEx 5.4.23.2 (x86)** i **Harmony** z autorytatywnym modelem **Host–Klient** (TCP, domyślny port `25565`, snapshoty deltowe 20 Hz + interpolacja pozycji po stronie klienta).
+Host-authoritative LAN & Direct IP multiplayer mod for **Circle Empires** (Unity `2018.3`, x86, Mono `.NET 3.5`), built with **BepInEx 5 (x86)** and **Harmony**.
 
-Oryginalne pliki gry **nie zostały zmodyfikowane** — całość jest zainstalowana addytywnie w katalogu `BepInEx\`.
+[![Latest Release](https://img.shields.io/github/v/release/Tukan0/CircleEmpiresMP)](https://github.com/Tukan0/CircleEmpiresMP/releases/latest)
+![Platform](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
+![Framework](https://img.shields.io/badge/framework-BepInEx%205%20(x86)%20%2B%20Harmony-blueviolet)
+![Default Port](https://img.shields.io/badge/port-TCP%2025565-2ea44f)
 
----
-
-## Obsługiwane tryby gry
-
-Przed startem meczu w lobby moda (`Menu Główne` lub klawisz **`F8`**) Host wybiera jeden z trzech wariantów:
-
-1. **Archon Co-op (Wspólne Imperium vs AI)**
-   - Host i Klient wspólnie kontrolują to samo imperium (te same zasoby, koła, badania i jednostki).
-   - Oboje mogą wydawać rozkazy ruchu, ataku, rekrutacji, budowy i ulepszeń.
-   - Wspólne warunki zwycięstwa (Full Conquest / Monster Hunt / Imperial Conflict) oraz porażki.
-
-2. **Osobne Imperia — PvP (1v1)**
-   - Każdy gracz startuje w osobnym narożnym kole, wybiera **własnego lidera**, ma **własną ekonomię** (drewno/jedzenie/złoto), **własną selekcję**, **własne badania** oraz **własną mgłę wojny**.
-   - Gracze są względem siebie wrogami: jednostki się atakują i mogą przejmować swoje koła.
-   - Zwycięstwo następuje po eliminacji przeciwnika lub zdobyciu wszystkich kół.
-
-3. **Osobne Imperia — Sojusz (Co-op vs AI)**
-   - Każdy gracz zaczyna w osobnym kole z własnym liderem, ekonomią, selekcją i mgłą wojny.
-   - Gracze są sojusznikami: **brak friendly fire**, **brak obrażeń obszarowych (splash/statusów) na sojusznikach**, **sojusznik nie przejmuje kół partnera**, a sojusznicze bramy otwierają się dla jednostek partnera.
-   - Porażka następuje dopiero, gdy **oba** sojusznicze imperia zostaną zniszczone; zwycięstwo przy pokonaniu bossa (Monster Hunt) lub przejęciu wszystkich kół przez sojusz.
+**English** | [Polski](README.pl.md)
 
 ---
 
-## Jak zagrać ze znajomym (LAN / Radmin VPN / ZeroTier / 127.0.0.1)
+## Overview
 
-1. **Najszybsza instalacja (instalator offline 1-click):**
-   - Wyślij znajomemu pojedynczy plik `d:\AI\CircleEmpiresMP\dist\CircleEmpiresMP_v0.1.2_Installer.zip` (ok. 676 KB — zawiera już BepInEx 5.4.23.2 x86 i oba pliki DLL moda, nie wymaga internetu ani .NET SDK).
-   - Rozpakuj archiwum i uruchom **`Install_CircleEmpiresMP.bat`**.
-   - Instalator sam wykryje folder gry (GOG / Steam), sprawdzi brak konfliktów, opcjonalnie doda regułę zapory Windows dla portu TCP `25565` i zainstaluje mod jednym kliknięciem.
-   - Do usunięcia moda służy **`Uninstall_CircleEmpiresMP.bat`** (lub przycisk *Odinstaluj mod* w tym samym oknie).
-2. Jeśli gracie przez internet, połączcie się w jedną sieć wirtualną (np. **Radmin VPN** lub **ZeroTier**).
-3. Uruchom grę normalnie przez `Circle Empires.exe`. Okno **Circle Empires MP Lobby [F8]** pojawi się automatycznie w menu głównym (możesz je ukryć/pokazać w dowolnym momencie klawiszem **`F8`**).
-4. **Host**:
-   - Wybierz zakładkę **Host (Server)**, zostaw port `25565` (upewnij się, że zapora Windows przepuszcza ruch TCP na porcie `25565`) i kliknij **Start Hosting**.
-   - Wybierz tryb MP (`Archon Co-op` / `PvP` / `Sojusz`), tryb mapy, rozmiar mapy, poziom trudności, liczbę AI, seed oraz własnego lidera.
-5. **Klient**:
-   - Wybierz zakładkę **Join (IP:Port)**.
-   - Wpisz adres IP Hosta (np. `127.0.0.1` lokalnie na jednym PC, lokalne IP w LAN albo IP z Radmin VPN / ZeroTier) i port `25565`, a następnie kliknij **Connect**.
-   - W trybach *Osobne Imperia* wybierz własnego lidera i kliknij **Oznacz jako READY**.
-6. Host klika **START MATCH**.
+This mod adds full real-time multiplayer to **Circle Empires** over **LAN**, **Direct IP**, or virtual LAN tools such as **Radmin VPN** and **ZeroTier**. It uses a **Host-authoritative TCP architecture** (default port `25565`) with 20 Hz delta state snapshots and client-side interpolation.
+
+Original game files are **never modified** — everything is installed additively inside the `BepInEx` folder and can be cleanly uninstalled at any time.
 
 ---
 
-## HUD w trakcie gry
+## Game Modes
 
-W prawym górnym rogu ekranu wyświetlany jest kompaktowy pasek statusu MP (można go zwinąć przyciskiem `-`):
-- Rola (`Host` / `Client`) i aktualny **ping** (`ms`)
-- Aktywny tryb (`Archon Co-op` / `Separate Empires PvP` / `Separate Empires Co-op`)
-- Liczba zsynchronizowanych encji (`NetId`), status pauzy i skrót `[F8] Lobby`
-- W przypadku rozłączenia pojawia się czytelny komunikat bez crashowania gry.
+Select one of three multiplayer modes inside the in-game lobby (Main Menu or press **`F8`**) before starting a match:
 
----
+| Mode | Relationship | Economy & Research | Fog of War | Goal |
+| :--- | :--- | :--- | :--- | :--- |
+| **Archon Co-op** | Shared empire vs AI | Shared | Shared | Defeat the AI / complete map goal together |
+| **Separate Empires — PvP (1v1)** | Enemies (separate starts) | Independent | Per-player | Eliminate the opponent or capture all circles |
+| **Separate Empires — Allied Co-op** | Allies vs AI (separate starts) | Independent | Per-player | Defeat the AI / boss together as allies |
 
-## Testy lokalne (2 okna na jednym PC)
-
-Mod obsługuje opcjonalne flagi wiersza poleceń do testów lub szybkiego startu lokalnego:
-- `-popupwindow -screen-width 960 -screen-height 540` — uruchomienie mniejszych okien obok siebie
-- `-logFile <sciezka>` — osobny log Unity dla każdego procesu
-- `-mp-log <sciezka>` — osobny log moda dla każdego procesu
-- `-mp-auto host|client -mp-ip 127.0.0.1 -mp-port 25565 -mp-mode archon|pvp|coop -mp-race <id>`
+- **Archon Co-op:** Host and Client co-pilot the exact same kingdom — shared resources, circles, research, selection, and orders (movement, attacks, recruitment, construction, upgrades).
+- **Separate Empires — PvP (1v1):** Each player starts in a separate corner circle with their own leader, economy (wood / food / gold), unit selection, research, and Fog of War. Players fight each other directly and can capture each other's circles.
+- **Separate Empires — Allied Co-op:** Each player commands an independent kingdom with their own leader, economy, selection, and Fog of War. Friendly fire, splash damage, and negative status effects against allies are disabled; allies cannot capture each other's circles, and allied gates open for partner units. Defeat only triggers when **both** allied empires fall.
 
 ---
 
-## Budowanie i testy jednostkowe
+## Key Features
 
-Projekt źródłowy znajduje się w `d:\AI\CircleEmpiresMP\`:
+- **Host-authoritative TCP networking** on default port **`25565`** with length-prefixed framing and mod version verification.
+- **Smooth synchronization:** 20 Hz delta snapshots, client-side linear interpolation for units and projectiles, walk/attack animation synchronization, and melee/ranged/particle attack visuals.
+- **Multi-build support:** Clients can continuously place units and buildings without selection resets.
+- **Per-player Fog of War & throttling:** Dedicated Fog of War tracking in Separate Empires modes with reduced update frequency for hidden circles on large maps.
+- **In-game Lobby (`F8`) & Status HUD:** Configure Host/Join, mode, map settings, difficulty, AI count, seed, and leader. A collapsible top-right HUD displays role, ping (`ms`), active mode, synced entity count (`NetId`), pause status, and graceful disconnect notifications.
+- **1-Click GUI Installer with Auto-Updater:** Automatically detects your game folder (GOG / Steam), optionally creates a Windows Firewall rule for `TCP 25565`, checks GitHub Releases for newer versions (with offline fallback), and supports clean uninstallation.
+
+---
+
+## Quick Installation
+
+1. Download the latest **`CircleEmpiresMP_v*_Installer.zip`** from [GitHub Releases](https://github.com/Tukan0/CircleEmpiresMP/releases/latest).
+2. Extract the archive to any folder.
+3. Run **`Install_CircleEmpiresMP.bat`**.
+4. Verify the detected game directory, optionally enable the **Windows Firewall rule (`TCP 25565`)**, and click **Install**.
+
+> **Auto-updates:** The installer automatically checks GitHub Releases for newer versions when online. If offline, it falls back to the bundled files inside the archive.
+
+### Uninstalling
+
+Run **`Uninstall_CircleEmpiresMP.bat`** or click **Uninstall** inside the installer GUI to remove only the BepInEx and mod files while leaving original game files untouched.
+
+---
+
+## How to Play (LAN / Radmin VPN / ZeroTier / Localhost)
+
+1. If playing over the internet, connect both players to the same virtual network (e.g., **Radmin VPN** or **ZeroTier**).
+2. Launch **`Circle Empires.exe`** normally. The **Circle Empires MP Lobby `[F8]`** opens automatically in the main menu (toggle visibility anytime with **`F8`**).
+3. **Host:**
+   - Open the **Host (Server)** tab, keep port `25565` (ensure Windows Firewall allows inbound `TCP 25565`), and click **Start Hosting**.
+   - Select the MP mode (`Archon Co-op` / `PvP` / `Allied Co-op`), map mode, map size, difficulty, AI count, seed, and your leader.
+4. **Client:**
+   - Open the **Join (IP:Port)** tab.
+   - Enter the Host's IP (`127.0.0.1` for local testing, LAN IP, or Radmin VPN / ZeroTier IP) and port `25565`, then click **Connect**.
+   - In *Separate Empires* modes, pick your leader and click **Ready**.
+5. The Host clicks **START MATCH**.
+
+---
+
+## Architecture
+
+| Component | Description |
+| :--- | :--- |
+| `CircleEmpiresMP.Protocol` | Shared networking layer: packet definitions, framing, TCP transport, alliance rules, and mode enums (`net35`). |
+| `CircleEmpiresMP.Plugin` | BepInEx 5 plugin: Harmony patches, Host/Client world synchronization, Fog of War tracker, entity registry, Lobby UI, and Status HUD. |
+| `CircleEmpiresMP.Tests` | Unit tests covering packet serialization, framing, and alliance logic. |
+| `installer/` | WinForms GUI installer (`install_gui.ps1`) with GitHub Releases auto-updater and `.bat` launchers. |
+| `scripts/` | Build, release packaging, and uninstallation automation scripts. |
+
+---
+
+## Building from Source & Testing
+
+### Prerequisites
+- **.NET SDK** (capable of building `net35` projects and running tests)
+- A local installation of **Circle Empires** with **BepInEx 5 (x86)**
+
+### Build & Run Unit Tests
 ```powershell
-dotnet build d:\AI\CircleEmpiresMP\CircleEmpiresMP.sln -c Debug
-dotnet test d:\AI\CircleEmpiresMP\CircleEmpiresMP.sln -c Debug --no-build
+dotnet build CircleEmpiresMP.sln -c Release -p:GameDir="<PathToCircleEmpires>"
+dotnet test CircleEmpiresMP.sln -c Release --no-build
 ```
-Po zbudowaniu `CircleEmpiresMP.Plugin.dll` i `CircleEmpiresMP.Protocol.dll` są automatycznie kopiowane do `F:\GOG Galaxy\Games\Circle Empires\BepInEx\plugins\CircleEmpiresMP\`.
+
+### Optional CLI Flags (Local Two-Window Testing)
+You can launch two game instances side by side with optional flags:
+- `-popupwindow -screen-width 960 -screen-height 540` — borderless side-by-side windows
+- `-logFile <path>` — separate Unity log per instance
+- `-mp-log <path>` — separate mod log per instance
+- `-mp-auto host|client -mp-ip <ip> -mp-port 25565 -mp-mode archon|pvp|coop -mp-race <id>` — automated quick-connect for testing
 
 ---
 
-## Czyste odinstalowanie moda
+## Troubleshooting
 
-Skrypt sprawdza kopię zapasową listy oryginalnych plików (`game_files_backup.txt`) i usuwa **wyłącznie** pliki dodane przez BepInEx oraz mod multiplayer:
-
-- Podgląd (dry-run, bez usuwania):
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File d:\AI\CircleEmpiresMP\scripts\uninstall_mod.ps1 -WhatIf
-  ```
-- Faktyczne odinstalowanie:
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File d:\AI\CircleEmpiresMP\scripts\uninstall_mod.ps1
-  ```
-
----
-
-## Repozytorium GitHub i automatyczne aktualizacje w instalatorze
-
-Instalator (`Install_CircleEmpiresMP.bat` / `install_gui.ps1`) ma wbudowane sprawdzanie najnowszych wydań z GitHub Releases repozytorium **`Tukan0/CircleEmpiresMP`**:
-- Domyślnie zaznaczona jest opcja **„Pobierz nowszą wersję z GitHuba”**.
-- Gdy na GitHubie pojawi się nowszy Release (np. `v0.1.3`) z załączonym archiwum `*Installer*.zip`, instalator automatycznie je pobierze i zainstaluje zamiast starszej paczki lokalnej.
-- Jeśli brakuje internetu lub repozytorium nie ma jeszcze wydań, instalator bezbłędnie użyje lokalnej paczki z archiwum.
-
-### Publikacja nowej wersji na GitHubie
-```powershell
-powershell -ExecutionPolicy Bypass -File d:\AI\CircleEmpiresMP\scripts\publish_release.ps1 -Version 0.1.3
-```
-Skrypt zaktualizuje numer wersji we wszystkich plikach, zbuduje Release, odpali testy, spakuje `CircleEmpiresMP_v0.1.3_Installer.zip`, zrobi commit + tag `v0.1.3` i wypchnie na GitHub (lub poda gotowy link do utworzenia Release, jeśli nie ma zainstalowanego `gh`).
+- **Client cannot connect:** Confirm Host clicked **Start Hosting**, both players use the exact same mod version, and `TCP 25565` is allowed in Windows Firewall.
+- **Playing over the internet:** Use the Host's virtual LAN IP (Radmin VPN / ZeroTier) rather than `127.0.0.1` or a public router IP without port forwarding.
+- **Checking logs:** Runtime diagnostics are written to `<GameDir>/BepInEx/LogOutput.log`.
