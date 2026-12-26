@@ -12,6 +12,7 @@ namespace CircleEmpiresMP.Plugin
         public readonly SessionState Session = new SessionState();
         public readonly NetEntityRegistry Registry = new NetEntityRegistry();
         public TcpTransport Transport { get; private set; }
+        public LanDiscovery Discovery { get; private set; }
         public LobbyUI LobbyUi { get; private set; }
         public StatusHud Hud { get; private set; }
         public HostWorldSync HostSync { get; private set; }
@@ -44,6 +45,7 @@ namespace CircleEmpiresMP.Plugin
             Instance = this;
             Config = config ?? new CliConfig();
             Transport = new TcpTransport(msg => MpLog.Info(msg));
+            Discovery = new LanDiscovery(msg => MpLog.Info(msg));
             LobbyUi = new LobbyUI(this);
             Hud = new StatusHud(this);
             HostSync = new HostWorldSync(this);
@@ -52,12 +54,32 @@ namespace CircleEmpiresMP.Plugin
             Stats = new NetStats(this);
             VerifyHarness = new LiveVerifyHarness(this);
 
+            // Load persistent lobby settings from BepInEx config
+            Session.Lobby.HostName = ModSettings.PlayerName;
+            Session.Lobby.ClientName = ModSettings.PlayerName;
+            Session.RoomName = ModSettings.RoomName;
+            Session.HostPort = ModSettings.HostPort;
+            Session.Lobby.GameModeId = Mathf.Clamp(ModSettings.LastGameModeId, 0, 2);
+            Session.Lobby.MapSize = ModSettings.LastMapSize;
+            Session.Lobby.Difficulty = ModSettings.LastDifficulty;
+            Session.Lobby.AiCount = ModSettings.LastAiCount;
+            Session.Lobby.AiDifficultyIndex = ModSettings.LastAiDifficultyIndex;
+            Session.Lobby.HostRaceId = ModSettings.LastHostRaceId;
+            Session.Lobby.ClientRaceId = ModSettings.LastClientRaceId;
+            if (Enum.IsDefined(typeof(MpMode), (byte)ModSettings.LastMode))
+            {
+                Session.Lobby.Mode = (MpMode)ModSettings.LastMode;
+            }
+
             if (Config.Seed > 0) Session.Lobby.Seed = Config.Seed;
-            Session.Lobby.Mode = Config.Mode;
-            Session.Lobby.MapSize = Config.MapSize;
-            Session.Lobby.AiCount = Config.AiCount;
-            if (Config.AutoRole == "host") Session.Lobby.HostRaceId = Config.RaceId;
-            if (Config.AutoRole == "client") Session.Lobby.ClientRaceId = Config.RaceId;
+            if (!string.IsNullOrEmpty(Config.AutoRole))
+            {
+                Session.Lobby.Mode = Config.Mode;
+                Session.Lobby.MapSize = Config.MapSize;
+                Session.Lobby.AiCount = Config.AiCount;
+                if (Config.AutoRole == "host") Session.Lobby.HostRaceId = Config.RaceId;
+                if (Config.AutoRole == "client") Session.Lobby.ClientRaceId = Config.RaceId;
+            }
             VerifyHarness.Init(Config.VerifyScenario);
 
             MpLog.Info("MultiplayerManager initialized (Protocol v" + ProtocolConstants.ProtocolVersion + ").");
@@ -121,31 +143,74 @@ namespace CircleEmpiresMP.Plugin
         {
             Session.DisconnectReason = "";
             Session.Role = MpRole.Host;
+            Session.HostPort = port;
             Session.PeerConnected = false;
             Session.HandshakeComplete = false;
+            Session.Lobby.ClientReady = false;
+            Session.Lobby.HostName = ModSettings.SanitizeNick(Session.Lobby.HostName, ModSettings.PlayerName);
+            Session.LobbyChat.Clear();
+            Session.AddChatLine("[System] Pokój utworzony na porcie TCP " + port + ".");
             Session.StatusText = "Hosting :" + port;
             Transport.StartHost(port);
+
+            if (ModSettings.BroadcastLan && string.IsNullOrEmpty(Config.AutoRole) && Discovery != null)
+            {
+                Discovery.StartHosting(BuildLanBeacon);
+            }
+        }
+
+        private LanBeaconData BuildLanBeacon()
+        {
+            LobbyStatePacket l = Session.Lobby;
+            string room = !string.IsNullOrEmpty(Session.RoomName) ? Session.RoomName : ("Pokój " + Session.DisplayHostName);
+            return new LanBeaconData
+            {
+                ProtocolVersion = ProtocolConstants.ProtocolVersion,
+                TcpPort = Session.HostPort,
+                Mode = l.Mode,
+                GameModeId = l.GameModeId,
+                MapSize = l.MapSize,
+                Difficulty = l.Difficulty,
+                AiCount = l.AiCount,
+                PlayerCount = (byte)(Session.PeerConnected ? 2 : 1),
+                MaxPlayers = 2,
+                InMatch = Session.IsInMatch,
+                HostName = Session.DisplayHostName,
+                RoomName = room
+            };
         }
 
         public void StartClient(string ip, int port, string playerName)
         {
+            string nick = ModSettings.SanitizeNick(playerName, ModSettings.PlayerName);
+            if (string.IsNullOrEmpty(Config.AutoRole))
+            {
+                ModSettings.PlayerName = nick;
+                ModSettings.JoinIp = ip;
+                ModSettings.JoinPort = port;
+            }
+            if (Discovery != null) Discovery.Stop();
             Session.DisconnectReason = "";
             Session.Role = MpRole.Client;
             Session.PeerConnected = false;
             Session.HandshakeComplete = false;
-            Session.Lobby.ClientName = playerName;
+            Session.Lobby.ClientName = nick;
+            Session.Lobby.ClientReady = false;
+            Session.LobbyChat.Clear();
             Session.StatusText = "Connecting " + ip + ":" + port;
             Transport.StartClient(ip, port);
         }
 
         public void Disconnect(string reason)
         {
+            if (Discovery != null) Discovery.Stop();
             Transport.Stop();
             Session.Role = MpRole.None;
             Session.PeerConnected = false;
             Session.HandshakeComplete = false;
             Session.StatusText = "Idle";
             Session.DisconnectReason = reason ?? "";
+            Session.LobbyChat.Clear();
             if (Session.IsInMatch)
             {
                 MpLog.Warn("Disconnected during match: " + reason);
@@ -154,6 +219,21 @@ namespace CircleEmpiresMP.Plugin
                 ClientSync.Reset();
                 CmdHandler.Reset();
                 Stats.Reset();
+            }
+        }
+
+        public void SendLobbyChat(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            string clean = text.Trim();
+            if (clean.Length == 0) return;
+            if (clean.Length > 140) clean = clean.Substring(0, 140);
+            string sender = Session.IsHost ? Session.DisplayHostName : Session.DisplayClientName;
+            string line = sender + ": " + clean;
+            Session.AddChatLine(line);
+            if (Session.PeerConnected && Session.HandshakeComplete)
+            {
+                Transport.Send(PacketType.Notice, new NoticePacket { Message = "[CHAT]" + line }.ToBytes());
             }
         }
 
@@ -314,6 +394,7 @@ namespace CircleEmpiresMP.Plugin
 
                 MatchStartSnapshotPacket snap = MatchSync.BuildStartSnapshot(this, g);
                 HostSync.PrimeFromStartSnapshot(g, snap);
+                BroadcastLobbyState();
                 Transport.Send(PacketType.MatchStartSnapshot, snap.ToBytes());
 
                 LobbyUi.SetVisible(false);
@@ -441,9 +522,10 @@ namespace CircleEmpiresMP.Plugin
                             if (ok)
                             {
                                 Session.HandshakeComplete = true;
-                                Session.Lobby.ClientName = hello.PlayerName;
+                                Session.Lobby.ClientName = ModSettings.SanitizeNick(hello.PlayerName, "Client");
                                 Session.StatusText = "Client connected";
-                                MpLog.Info("Handshake OK with client '" + hello.PlayerName + "'");
+                                MpLog.Info("Handshake OK with client '" + Session.Lobby.ClientName + "'");
+                                Session.AddChatLine("[System] " + Session.Lobby.ClientName + " dołączył do pokoju.");
                                 BroadcastLobbyState();
                             }
                             else
@@ -495,7 +577,7 @@ namespace CircleEmpiresMP.Plugin
                             ClientLobbyUpdatePacket upd = ClientLobbyUpdatePacket.FromBytes(pkt.Payload);
                             Session.Lobby.ClientRaceId = upd.ClientRaceId;
                             Session.Lobby.ClientReady = upd.ClientReady;
-                            Session.Lobby.ClientName = upd.ClientName;
+                            Session.Lobby.ClientName = ModSettings.SanitizeNick(upd.ClientName, "Client");
                             BroadcastLobbyState();
                         }
                         break;
@@ -570,7 +652,14 @@ namespace CircleEmpiresMP.Plugin
 
                     case PacketType.Notice:
                         NoticePacket n = NoticePacket.FromBytes(pkt.Payload);
-                        MpLog.Info("[NOTICE] " + n.Message);
+                        if (n.Message != null && n.Message.StartsWith("[CHAT]"))
+                        {
+                            Session.AddChatLine(n.Message.Substring(6));
+                        }
+                        else
+                        {
+                            MpLog.Info("[NOTICE] " + n.Message);
+                        }
                         break;
                 }
             }
@@ -582,6 +671,11 @@ namespace CircleEmpiresMP.Plugin
 
         private void OnDestroy()
         {
+            if (Discovery != null)
+            {
+                Discovery.Dispose();
+                Discovery = null;
+            }
             if (Transport != null)
             {
                 Transport.Dispose();

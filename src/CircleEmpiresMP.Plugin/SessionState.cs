@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using CircleEmpiresMP.Protocol;
 
 namespace CircleEmpiresMP.Plugin
@@ -5,6 +6,9 @@ namespace CircleEmpiresMP.Plugin
     public class SessionState
     {
         public MpRole Role = MpRole.None;
+        public int HostPort = ProtocolConstants.DefaultPort;
+        public string RoomName = "";
+        public readonly List<string> LobbyChat = new List<string>();
         public bool PeerConnected;
         public bool HandshakeComplete;
         public bool IsInMatch;
@@ -46,6 +50,15 @@ namespace CircleEmpiresMP.Plugin
         public bool IsClientInMatch => Role == MpRole.Client && IsInMatch;
         public bool IsMultiplayerMatch => IsInMatch && (Role == MpRole.Host || Role == MpRole.Client);
         public bool IsLocalSpectator => (IsHost && HostEliminated) || (IsClient && ClientEliminated);
+        public string DisplayHostName => !string.IsNullOrEmpty(Lobby.HostName) ? Lobby.HostName : "Host";
+        public string DisplayClientName => !string.IsNullOrEmpty(Lobby.ClientName) ? Lobby.ClientName : "Client";
+
+        public void AddChatLine(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return;
+            LobbyChat.Add(line);
+            while (LobbyChat.Count > 25) LobbyChat.RemoveAt(0);
+        }
 
         public int LocalPlayerId
         {

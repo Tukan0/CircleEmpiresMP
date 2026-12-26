@@ -14,8 +14,9 @@
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $PayloadDir = Join-Path $ScriptDir "payload"
-$ModVersion = "0.1.5"
+$ModVersion = "0.1.6"
 $FirewallRuleName = "Circle Empires MP Mod (TCP 25565)"
+$FirewallDiscoveryRuleName = "Circle Empires MP Discovery (UDP 25566)"
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -310,10 +311,10 @@ function Install-Mod([string]$dir, [bool]$addFw, [bool]$checkGitHub) {
     $fwMsg = ""
     if ($addFw) {
         try {
-            $cmd = "/c netsh advfirewall firewall delete rule name=`"$FirewallRuleName`" >nul 2>&1 & netsh advfirewall firewall add rule name=`"$FirewallRuleName`" dir=in action=allow protocol=TCP localport=25565"
+            $cmd = "/c netsh advfirewall firewall delete rule name=`"$FirewallRuleName`" >nul 2>&1 & netsh advfirewall firewall delete rule name=`"$FirewallDiscoveryRuleName`" >nul 2>&1 & netsh advfirewall firewall add rule name=`"$FirewallRuleName`" dir=in action=allow protocol=TCP localport=25565 & netsh advfirewall firewall add rule name=`"$FirewallDiscoveryRuleName`" dir=in action=allow protocol=UDP localport=25566"
             $p = Start-Process -FilePath "cmd.exe" -ArgumentList $cmd -Verb RunAs -Wait -PassThru
             if ($p.ExitCode -eq 0) {
-                $fwMsg = "`nDodano regule zapory Windows dla portu TCP 25565."
+                $fwMsg = "`nDodano reguly zapory Windows dla portow TCP 25565 i UDP 25566."
             } else {
                 $fwMsg = "`nNie udalo sie dodac reguly zapory (kod $($p.ExitCode))."
             }
@@ -374,6 +375,11 @@ function Uninstall-Mod([string]$dir) {
             $removed++
         }
     }
+
+    try {
+        $fwDelCmd = "/c netsh advfirewall firewall delete rule name=`"$FirewallRuleName`" >nul 2>&1 & netsh advfirewall firewall delete rule name=`"$FirewallDiscoveryRuleName`" >nul 2>&1"
+        Start-Process -FilePath "cmd.exe" -ArgumentList $fwDelCmd -WindowStyle Hidden -Wait | Out-Null
+    } catch {}
 
     return "Odinstalowano pomyslnie ($removed plikow BepInEx/moda). Oryginalne pliki gry pozostaly nietkniete."
 }
@@ -466,7 +472,7 @@ $chkGitHub.Checked = -not [bool]$OfflineOnly
 $form.Controls.Add($chkGitHub)
 
 $chkFirewall = New-Object System.Windows.Forms.CheckBox
-$chkFirewall.Text = "Utworz regule zapory Windows dla portu TCP 25565 (dla Hosta, wymaga admina)"
+$chkFirewall.Text = "Utworz reguly zapory Windows: TCP 25565 + UDP 25566 (wykrywanie gier, wymaga admina)"
 $chkFirewall.Location = New-Object System.Drawing.Point(18, 224)
 $chkFirewall.Size = New-Object System.Drawing.Size(512, 22)
 $chkFirewall.Checked = $false

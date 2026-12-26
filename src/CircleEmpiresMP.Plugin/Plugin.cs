@@ -10,7 +10,7 @@ namespace CircleEmpiresMP.Plugin
     {
         public const string PluginGuid = "com.circleempires.mp";
         public const string PluginName = "Circle Empires Multiplayer Mod";
-        public const string PluginVersion = "0.1.5";
+        public const string PluginVersion = "0.1.6";
 
         private Harmony _harmony;
 
@@ -18,6 +18,7 @@ namespace CircleEmpiresMP.Plugin
         {
             CliConfig cfg = CliConfig.Parse(Environment.GetCommandLineArgs());
             MpLog.Init(Logger, cfg.LogPath);
+            ModSettings.Init(Config);
             MpLog.Info("=== " + PluginName + " v" + PluginVersion + " loading ===");
 
             try

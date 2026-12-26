@@ -27,6 +27,7 @@ namespace CircleEmpiresMP.Protocol
     {
         public const ushort ProtocolVersion = 3;
         public const int DefaultPort = 25565;
+        public const int DiscoveryPort = 25566;
         public const int MaxPacketSize = 4 * 1024 * 1024;
         public const int HostPlayerId = 4;
         public const int SeparateClientPlayerId = 5;

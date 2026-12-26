@@ -23,6 +23,7 @@ namespace CircleEmpiresMP.Plugin.Patches
                     p4.isHumanPlayer = 1;
                     p4.canDiscover = 1;
                     p4.isVisible = 1;
+                    if (p4.playerType != null) p4.playerType.name = s.DisplayHostName + " & " + s.DisplayClientName;
                     __instance.locallyControlledPlayer = p4;
                 }
                 for (int i = hostId + 1; i < __instance.players.Count; i++)
@@ -40,6 +41,7 @@ namespace CircleEmpiresMP.Plugin.Patches
                     p4.isHumanPlayer = 1;
                     p4.canDiscover = 1;
                     p4.isVisible = s.IsHost ? 1 : 0;
+                    if (p4.playerType != null) p4.playerType.name = s.DisplayHostName;
                 }
                 if (clientSepId < __instance.players.Count)
                 {
@@ -47,6 +49,7 @@ namespace CircleEmpiresMP.Plugin.Patches
                     p5.isHumanPlayer = 1;
                     p5.canDiscover = 1;
                     p5.isVisible = s.IsClient ? 1 : 0;
+                    if (p5.playerType != null) p5.playerType.name = s.DisplayClientName;
                 }
                 for (int i = clientSepId + 1; i < __instance.players.Count; i++)
                 {
@@ -124,12 +127,18 @@ namespace CircleEmpiresMP.Plugin.Patches
 
             int oid = __instance.circle.owner.id;
             string label = __instance.circle.owner.playerType != null ? __instance.circle.owner.playerType.name : ("P" + oid);
-            if (mgr.Session.CurrentMode != MpMode.ArchonCoop)
+            if (mgr.Session.CurrentMode == MpMode.ArchonCoop)
             {
-                if (oid == ProtocolConstants.HostPlayerId) label = "Host";
+                if (oid == ProtocolConstants.HostPlayerId) label = mgr.Session.DisplayHostName + " & " + mgr.Session.DisplayClientName;
+            }
+            else
+            {
+                if (oid == ProtocolConstants.HostPlayerId) label = mgr.Session.DisplayHostName;
                 else if (oid == ProtocolConstants.SeparateClientPlayerId)
                 {
-                    label = mgr.Session.CurrentMode == MpMode.SeparateCoop ? "Ally (Client)" : "Rival (Client)";
+                    label = mgr.Session.CurrentMode == MpMode.SeparateCoop
+                        ? (mgr.Session.DisplayClientName + " (Sojusz)")
+                        : mgr.Session.DisplayClientName;
                 }
             }
             __instance.title.text = label;
@@ -566,20 +575,20 @@ namespace CircleEmpiresMP.Plugin.Patches
 
                 if (p4Dead && !p5Dead && anyAiAlive)
                 {
-                    if (!s.HostEliminated) mgr.EnterHostSpectator(__instance, "Zostałeś wyeliminowany — obserwujesz walkę Klienta z AI.");
+                    if (!s.HostEliminated) mgr.EnterHostSpectator(__instance, "Zostałeś wyeliminowany — obserwujesz walkę gracza " + s.DisplayClientName + " z AI.");
                 }
                 else if (p5Dead && !p4Dead && anyAiAlive)
                 {
-                    if (!s.ClientEliminated) mgr.SendClientSpectator("Zostałeś wyeliminowany — obserwujesz walkę Hosta z AI.");
+                    if (!s.ClientEliminated) mgr.SendClientSpectator("Zostałeś wyeliminowany — obserwujesz walkę gracza " + s.DisplayHostName + " z AI.");
                 }
                 else if (p5Dead && !p4Dead && !anyAiAlive)
                 {
-                    mgr.SendMatchEnd(0, "Porażka! Host wygrał.");
+                    mgr.SendMatchEnd(0, "Porażka! " + s.DisplayHostName + " wygrał.");
                     __instance.DeclareVictory();
                 }
                 else if (p4Dead && !p5Dead && !anyAiAlive)
                 {
-                    mgr.SendMatchEnd(1, "Zwycięstwo! Pokonałeś wszystkich rywali!");
+                    mgr.SendMatchEnd(1, "Zwycięstwo! Pokonałeś gracza " + s.DisplayHostName + " i wszystkich rywali!");
                     MultiplayerManager.RevealAllCirclesLocally(__instance);
                     __instance.LoseLevel();
                 }
@@ -591,12 +600,12 @@ namespace CircleEmpiresMP.Plugin.Patches
                 }
                 else if (p4 != null && AllCirclesOwnedBy(__instance, p4, false))
                 {
-                    mgr.SendMatchEnd(0, "Porażka! Host podbił wszystkie koła.");
+                    mgr.SendMatchEnd(0, "Porażka! " + s.DisplayHostName + " podbił wszystkie koła.");
                     __instance.DeclareVictory();
                 }
                 else if (p5 != null && AllCirclesOwnedBy(__instance, p5, false))
                 {
-                    mgr.SendMatchEnd(1, "Zwycięstwo! Podbiłeś wszystkie koła!");
+                    mgr.SendMatchEnd(1, "Zwycięstwo! " + s.DisplayClientName + " podbił wszystkie koła!");
                     MultiplayerManager.RevealAllCirclesLocally(__instance);
                     __instance.LoseLevel();
                 }

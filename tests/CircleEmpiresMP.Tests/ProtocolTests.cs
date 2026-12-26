@@ -260,6 +260,55 @@ namespace CircleEmpiresMP.Tests
         }
 
         [Fact]
+        public void LanDiscovery_HostBeaconAndBrowser_DiscoversGameOnLoopback()
+        {
+            int discPort = 27996;
+            using (var hostDisc = new LanDiscovery())
+            using (var browserDisc = new LanDiscovery())
+            {
+                hostDisc.StartHosting(() => new LanBeaconData
+                {
+                    ProtocolVersion = ProtocolConstants.ProtocolVersion,
+                    TcpPort = 25565,
+                    Mode = MpMode.SeparatePvP,
+                    GameModeId = 1,
+                    MapSize = 4,
+                    Difficulty = 2200,
+                    AiCount = 1,
+                    PlayerCount = 1,
+                    MaxPlayers = 2,
+                    InMatch = false,
+                    HostName = "TukanHost",
+                    RoomName = "Testowy Pokoj"
+                }, discPort);
+
+                browserDisc.StartBrowsing(discPort);
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                System.Collections.Generic.List<DiscoveredGame> found = null;
+                while (sw.ElapsedMilliseconds < 2500)
+                {
+                    browserDisc.SendProbe();
+                    found = browserDisc.GetGames();
+                    if (found.Count > 0) break;
+                    System.Threading.Thread.Sleep(50);
+                }
+
+                Assert.NotNull(found);
+                Assert.NotEmpty(found);
+                DiscoveredGame g = found[0];
+                Assert.Equal(ProtocolConstants.ProtocolVersion, g.ProtocolVersion);
+                Assert.Equal(25565, g.TcpPort);
+                Assert.Equal(MpMode.SeparatePvP, g.Mode);
+                Assert.Equal(4, g.MapSize);
+                Assert.Equal(2200, g.Difficulty);
+                Assert.Equal(1, g.AiCount);
+                Assert.Equal(1, g.PlayerCount);
+                Assert.Equal("TukanHost", g.HostName);
+                Assert.Equal("Testowy Pokoj", g.RoomName);
+            }
+        }
+
+        [Fact]
         public void AllianceRules_TruthTable_CorrectForAllModes()
         {
             // Archon Co-op: only self is allied; client shares player 4

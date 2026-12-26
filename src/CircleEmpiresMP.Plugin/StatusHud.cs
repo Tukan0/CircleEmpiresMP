@@ -42,7 +42,10 @@ namespace CircleEmpiresMP.Plugin
 
             GUILayout.BeginHorizontal();
             string obsTag = s.IsLocalSpectator ? " [OBS]" : "";
-            GUILayout.Label("MP: " + s.Role + obsTag + (s.PeerConnected ? " (" + s.PingMs + "ms)" : " [OFF]"));
+            string playersLabel = s.CurrentMode == MpMode.SeparatePvP
+                ? (s.DisplayHostName + " vs " + s.DisplayClientName)
+                : (s.DisplayHostName + " + " + s.DisplayClientName);
+            GUILayout.Label(playersLabel + obsTag + (s.PeerConnected ? " (" + s.PingMs + "ms)" : " [OFF]"));
             if (GUILayout.Button(_collapsed ? "+" : "-", GUILayout.Width(22), GUILayout.Height(18)))
             {
                 _collapsed = !_collapsed;
