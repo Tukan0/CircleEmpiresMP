@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using CircleEmpiresMP.Protocol;
 using UnityEngine;
 
@@ -7,24 +8,48 @@ namespace CircleEmpiresMP.Plugin
     {
         private readonly MultiplayerManager _mgr;
         private bool _collapsed;
+        private bool _tributeOpen;
+        private int _selectedTargetPlayerId = -1;
+        private int _selectedResId = 0; // 0=Wood, 1=Food, 2=Gold
+        private string _toastMsg = "";
+        private float _toastTimer;
+
+        private static readonly int[] TributeAmounts = { 50, 100, 250, 500 };
+        private static readonly string[] ResLabels = { "Drewno", "Jedzenie", "Złoto" };
 
         public bool HasVisibleRect { get; private set; }
         public Rect LastHudRect { get; private set; }
         public bool HasSpectatorRect { get; private set; }
         public Rect LastSpectatorRect { get; private set; }
+        public bool HasTributeRect { get; private set; }
+        public Rect LastTributeRect { get; private set; }
 
         public StatusHud(MultiplayerManager mgr)
         {
             _mgr = mgr;
         }
 
+        public void ShowToast(string msg)
+        {
+            if (string.IsNullOrEmpty(msg)) return;
+            _toastMsg = msg;
+            _toastTimer = 4.5f;
+        }
+
         public void Draw()
         {
             HasVisibleRect = false;
             HasSpectatorRect = false;
+            HasTributeRect = false;
+
+            if (_toastTimer > 0f)
+            {
+                _toastTimer -= Time.unscaledDeltaTime;
+                if (_toastTimer <= 0f) _toastMsg = "";
+            }
 
             SessionState s = _mgr.Session;
-            if (!s.IsInMatch && string.IsNullOrEmpty(s.DisconnectReason)) return;
+            if (!s.IsInMatch && string.IsNullOrEmpty(s.DisconnectReason) && string.IsNullOrEmpty(_toastMsg)) return;
 
             if (s.IsInMatch && s.IsLocalSpectator)
             {
@@ -43,8 +68,25 @@ namespace CircleEmpiresMP.Plugin
                 GUILayout.EndArea();
             }
 
-            float width = _collapsed ? 165f : 310f;
-            float height = _collapsed ? 26f : (string.IsNullOrEmpty(s.DisconnectReason) ? 104f : 126f);
+            if (!string.IsNullOrEmpty(_toastMsg))
+            {
+                float ty = (HasSpectatorRect ? 62f : 12f);
+                Rect toastRect = new Rect(Screen.width * 0.5f - 190f, ty, 380f, 28f);
+                GUI.Box(toastRect, "");
+                GUI.color = new Color(0.65f, 1f, 0.65f);
+                GUI.Label(toastRect, _toastMsg, new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold });
+                GUI.color = Color.white;
+            }
+
+            if (!s.IsInMatch && string.IsNullOrEmpty(s.DisconnectReason)) return;
+
+            int totalHumans = s.IsHost ? (1 + s.HandshakeClientsCount) : s.HumanPlayersCount;
+            bool canSendResources = s.IsInMatch && s.CurrentMode != MpMode.ArchonCoop && !s.IsLocalSpectator && totalHumans >= 2;
+            bool showReconnect = !s.PeerConnected && s.CanReconnect && !string.IsNullOrEmpty(s.LastConnectedIp);
+
+            float width = _collapsed ? 175f : 315f;
+            float extraH = (string.IsNullOrEmpty(s.DisconnectReason) ? 0f : 20f) + (showReconnect ? 28f : 0f);
+            float height = _collapsed ? 26f : (108f + extraH);
             Rect rect = new Rect(Screen.width - width - 10f, 10f, width, height);
             HasVisibleRect = true;
             LastHudRect = rect;
@@ -55,7 +97,6 @@ namespace CircleEmpiresMP.Plugin
             GUILayout.BeginHorizontal();
             string obsTag = s.IsLocalSpectator ? " [OBS]" : "";
             string playersLabel;
-            int totalHumans = s.IsHost ? (1 + s.HandshakeClientsCount) : s.HumanPlayersCount;
             if (s.CurrentMode == MpMode.ArchonCoop)
             {
                 playersLabel = s.GetArchonJoinedNames();
@@ -79,10 +120,20 @@ namespace CircleEmpiresMP.Plugin
 
             if (!_collapsed)
             {
+                GUILayout.BeginHorizontal();
                 GUILayout.Label("Tryb: " + AllianceRules.GetModeDisplayName(s.CurrentMode));
+                if (canSendResources)
+                {
+                    GUILayout.FlexibleSpace();
+                    if (GUILayout.Button(_tributeOpen ? "Zasoby ▲" : "Zasoby ▼", GUILayout.Width(76), GUILayout.Height(19)))
+                    {
+                        _tributeOpen = !_tributeOpen;
+                    }
+                }
+                GUILayout.EndHorizontal();
+
                 General g = _mgr.GeneralRef;
-                string paused = (g != null && g.isPaused > 0) ? " | PAUSED" : "";
-                GUILayout.Label("Encje: " + _mgr.Registry.Count + paused + " | [F8] Lobby");
+                GUILayout.Label("Encje: " + _mgr.Registry.Count + " | [F8] Lobby");
 
                 NetStats st = _mgr.Stats;
                 if (st != null && s.IsInMatch)
@@ -110,7 +161,93 @@ namespace CircleEmpiresMP.Plugin
                     GUILayout.Label(s.DisconnectReason);
                     GUI.color = Color.white;
                 }
+
+                if (showReconnect)
+                {
+                    GUI.backgroundColor = new Color(0.25f, 0.78f, 0.35f);
+                    if (GUILayout.Button("Wróć do gry (" + s.LastConnectedIp + ")", GUILayout.Height(24)))
+                    {
+                        _mgr.ReconnectClient();
+                    }
+                    GUI.backgroundColor = Color.white;
+                }
             }
+
+            GUILayout.EndArea();
+
+            if (!_collapsed && _tributeOpen && canSendResources)
+            {
+                DrawTributePanel(s, rect);
+            }
+        }
+
+        private void DrawTributePanel(SessionState s, Rect hudRect)
+        {
+            General g = _mgr.GeneralRef;
+            if (g == null) return;
+            int myId = s.LocalPlayerId;
+            if (myId < 0 || myId >= g.players.Count || g.players[myId] == null) return;
+            Player me = g.players[myId];
+
+            int first = ProtocolConstants.FirstActivePlayerId;
+            int last = first + Mathf.Clamp(s.HumanPlayersCount, 1, ProtocolConstants.MaxHumanPlayers) - 1;
+            List<int> targets = new List<int>();
+            for (int pid = first; pid <= last && pid < g.players.Count; pid++)
+            {
+                if (pid != myId && !s.IsPlayerEliminated(pid)) targets.Add(pid);
+            }
+            if (targets.Count == 0) return;
+            if (!targets.Contains(_selectedTargetPlayerId)) _selectedTargetPlayerId = targets[0];
+
+            Rect panel = new Rect(hudRect.x, hudRect.yMax + 6f, hudRect.width, 118f);
+            HasTributeRect = true;
+            LastTributeRect = panel;
+
+            GUI.Box(panel, "");
+            GUILayout.BeginArea(new Rect(panel.x + 8, panel.y + 6, panel.width - 16, panel.height - 12));
+
+            GUILayout.Label("Przekaż zasoby graczowi:");
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < targets.Count; i++)
+            {
+                int tid = targets[i];
+                bool sel = tid == _selectedTargetPlayerId;
+                GUI.backgroundColor = sel ? new Color(0.32f, 0.62f, 1f) : Color.white;
+                if (GUILayout.Button(s.GetPlayerDisplayName(tid), GUILayout.Height(22)))
+                {
+                    _selectedTargetPlayerId = tid;
+                }
+            }
+            GUI.backgroundColor = Color.white;
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            for (int r = 0; r < 3; r++)
+            {
+                int have = (me.resources != null && r < me.resources.Count) ? me.resources[r] : 0;
+                bool sel = r == _selectedResId;
+                GUI.backgroundColor = sel ? new Color(0.32f, 0.80f, 0.45f) : Color.white;
+                if (GUILayout.Button(ResLabels[r] + " (" + have + ")", GUILayout.Height(22)))
+                {
+                    _selectedResId = r;
+                }
+            }
+            GUI.backgroundColor = Color.white;
+            GUILayout.EndHorizontal();
+
+            int stock = (me.resources != null && _selectedResId < me.resources.Count) ? me.resources[_selectedResId] : 0;
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < TributeAmounts.Length; i++)
+            {
+                int amt = TributeAmounts[i];
+                GUI.enabled = stock >= amt;
+                if (GUILayout.Button("+" + amt, GUILayout.Height(24)))
+                {
+                    _mgr.RequestSendResources(_selectedTargetPlayerId, _selectedResId, amt);
+                }
+            }
+            GUI.enabled = true;
+            GUILayout.EndHorizontal();
 
             GUILayout.EndArea();
         }

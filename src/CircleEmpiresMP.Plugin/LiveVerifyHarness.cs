@@ -19,6 +19,13 @@ namespace CircleEmpiresMP.Plugin
         private uint _hostTestFighterId;
         private uint _clientTestFighterId;
         private int _initialHpSum;
+        private int _hpBeforeHeal;
+        private int _tributeHostWoodBefore;
+        private bool _tributeOk;
+        private bool _pauseBlockedOk;
+        private bool _gatePassOk;
+        private uint _gateWallNetId;
+        private bool _reconnectTriggered;
         private readonly Dictionary<uint, Vector3> _initialFighterTransforms = new Dictionary<uint, Vector3>();
 
         public LiveVerifyHarness(MultiplayerManager mgr)
@@ -57,12 +64,19 @@ namespace CircleEmpiresMP.Plugin
                 return;
             }
 
+            if (_scenario == "reconnect" && _phase >= 1 && _mgr.Config.AutoRole == "client")
+            {
+                UpdateReconnect(s, g);
+                return;
+            }
+
             if (!s.IsInMatch) return;
 
             if (_scenario == "archon") UpdateArchon(s, g);
             else if (_scenario == "pvp") UpdatePvP(s, g);
             else if (_scenario == "pvp3") UpdatePvP3(s, g);
             else if (_scenario == "coop") UpdateCoop(s, g);
+            else if (_scenario == "reconnect") UpdateReconnect(s, g);
         }
 
         private void UpdateArchon(SessionState s, General g)
@@ -187,6 +201,7 @@ namespace CircleEmpiresMP.Plugin
                     bool separateStarts = p4.startCircle != p5.startCircle;
                     bool clientHiddenOnHost = p5.startCircle != null && p5.startCircle.isVisible == 0;
                     _hostWoodBefore = p4.resources[0];
+                    _tributeHostWoodBefore = p4.resources[0];
                     _clientWoodBefore = p5.resources[0];
 
                     // Recruit one unit for Host independently
@@ -456,6 +471,7 @@ namespace CircleEmpiresMP.Plugin
                     bool separateStarts = p4.startCircle != p5.startCircle;
                     bool clientHiddenOnHost = p5.startCircle != null && p5.startCircle.isVisible == 0;
                     _hostWoodBefore = p4.resources[0];
+                    _tributeHostWoodBefore = p4.resources[0];
                     _clientWoodBefore = p5.resources[0];
 
                     // Independent recruitment for Host
@@ -477,6 +493,7 @@ namespace CircleEmpiresMP.Plugin
 
                     // Place 1 fighter from Client and 1 from Host in Host's start circle (NO friendly fire, NO circle steal!)
                     ThingType combatType = FindCombatType(g);
+                    ThingType healerType = FindHealerType(g);
                     Thing hf = g.generateMap.CreateThing(p4.startCircle.currentPos.x - 300, p4.startCircle.currentPos.y, combatType, p4.startCircle, p4, null, 1, 0, 0, 0);
                     Thing cf = g.generateMap.CreateThing(p4.startCircle.currentPos.x + 300, p4.startCircle.currentPos.y, combatType, p4.startCircle, p5, null, 1, 0, 0, 0);
                     Thing mf = g.generateMap.CreateThing(p4.startCircle.currentPos.x, p4.startCircle.currentPos.y + 4000, combatType, p4.startCircle, monsters, null, 1, 0, 0, 0);
@@ -496,6 +513,38 @@ namespace CircleEmpiresMP.Plugin
                     p4.startCircle.RefreshOwnerAndTheAIValue(p5);
                     bool circleNotStolen = p4.startCircle.owner == p4;
 
+                    // Test non-blocking pause on Host
+                    g.Pause();
+                    _pauseBlockedOk = (g.isPaused == 0);
+
+                    // Injure Host fighter and spawn Client healer next to it to verify allied healing!
+                    if (hf != null && healerType != null)
+                    {
+                        hf.hp = Mathf.Max(100, hf.hpMax / 2);
+                        _hpBeforeHeal = hf.hp;
+                        Thing healer = g.generateMap.CreateThing(p4.startCircle.currentPos.x - 100, p4.startCircle.currentPos.y + 100, healerType, p4.startCircle, p5, null, 1, 0, 0, 0);
+                        MpLog.Info("[VERIFY][HOST] COOP medicSetup healer=" + healerType.name + " hfHp=" + _hpBeforeHeal + "/" + hf.hpMax + " spawned=" + (healer != null));
+                    }
+
+                    // Order Client unit across an allied Host gate/wall on p4's start circle
+                    _gateWallNetId = 0;
+                    _gatePassOk = true;
+                    if (cf != null && p4.startCircle.wallPoints != null)
+                    {
+                        for (int wi = 0; wi < p4.startCircle.wallPoints.Count; wi++)
+                        {
+                            WallPoint wp = p4.startCircle.wallPoints[wi];
+                            if (wp != null && wp.thing != null && wp.thing.player == p4 && wp.HasConnection() > 0 && wp.attackPointOutside != null)
+                            {
+                                _gateWallNetId = (uint)wp.thing.permaId;
+                                cf.ApplyMouseMovementOrder(wp.attackPointOutside.x, wp.attackPointOutside.y, 0);
+                                break;
+                            }
+                        }
+                    }
+
+                    // Prepare resource tribute check was recorded in PhaseA before Client tribute arrived
+
                     // Remove dummy monster so the two ally fighters stand together peacefully
                     if (mf != null) mf.DestroySimple(null, 1);
 
@@ -505,23 +554,34 @@ namespace CircleEmpiresMP.Plugin
                         + " monsterCanFightP4=" + monsterCanFight
                         + " monsterCanFightP5=" + monsterCanFightP5
                         + " zeroFriendlyFire=" + zeroFriendlyFire
-                        + " circleNotStolen=" + circleNotStolen);
+                        + " circleNotStolen=" + circleNotStolen
+                        + " pauseBlocked=" + _pauseBlockedOk
+                        + " gateWallNetId=" + _gateWallNetId);
 
-                    if (allyCanFight != 0 || allyIsHostile != 0 || monsterCanFight != 1 || monsterCanFightP5 != 1 || !zeroFriendlyFire || !circleNotStolen)
+                    if (allyCanFight != 0 || allyIsHostile != 0 || monsterCanFight != 1 || monsterCanFightP5 != 1 || !zeroFriendlyFire || !circleNotStolen || !_pauseBlockedOk)
                     {
                         MpLog.Info("[VERIFY][HOST] FAIL:COOP");
                         _done = true;
                     }
                 }
-                else if (_phase == 3 && _timer > 4.5f)
+                else if (_phase == 3 && _timer > 5.0f)
                 {
                     Thing hf = _mgr.Registry.GetThing(_hostTestFighterId);
                     Thing cf = _mgr.Registry.GetThing(_clientTestFighterId);
-                    int hpNow = (hf != null ? hf.hp : 0) + (cf != null ? cf.hp : 0);
-                    bool noAllyDmg = hf != null && cf != null && hpNow >= _initialHpSum;
+                    bool healedAlly = hf != null && _hpBeforeHeal > 0 && hf.hp > _hpBeforeHeal;
+                    if (cf != null && _gateWallNetId > 0 && cf.targetThing != null && (uint)cf.targetThing.permaId == _gateWallNetId)
+                    {
+                        _gatePassOk = false;
+                    }
                     bool ownerStillP4 = g.players[4].startCircle.owner == g.players[4];
-                    bool ok = noAllyDmg && ownerStillP4 && _mgr.CmdHandler.ExecutedCommands >= 1;
-                    MpLog.Info("[VERIFY][HOST] COOP PhaseC sustained: initHpSum=" + _initialHpSum + " hpNow=" + hpNow + " ownerStillP4=" + ownerStillP4 + " executedCmds=" + _mgr.CmdHandler.ExecutedCommands);
+                    _tributeOk = g.players[4].resources[0] >= _tributeHostWoodBefore + 100;
+                    bool ok = hf != null && cf != null && healedAlly && _gatePassOk && _pauseBlockedOk && _tributeOk && ownerStillP4 && _mgr.CmdHandler.ExecutedCommands >= 2;
+                    MpLog.Info("[VERIFY][HOST] COOP PhaseC healedAlly=" + healedAlly + "(" + _hpBeforeHeal + "->" + (hf != null ? hf.hp : -1) + ")"
+                        + " gatePassOk=" + _gatePassOk
+                        + " pauseBlocked=" + _pauseBlockedOk
+                        + " tributeOk=" + _tributeOk + "(" + _tributeHostWoodBefore + "->" + g.players[4].resources[0] + ")"
+                        + " ownerStillP4=" + ownerStillP4
+                        + " executedCmds=" + _mgr.CmdHandler.ExecutedCommands);
                     MpLog.Info(ok ? "[VERIFY][HOST] PASS:COOP" : "[VERIFY][HOST] FAIL:COOP");
                     _done = true;
                 }
@@ -555,16 +615,93 @@ namespace CircleEmpiresMP.Plugin
                         MpLog.Info("[VERIFY][CLIENT] FAIL:COOP (PhaseA precondition failed)");
                         _done = true;
                     }
+                    // Also test non-blocking pause on Client and send 100 Wood tribute to Host!
+                    g.Pause();
+                    _pauseBlockedOk = (g.isPaused == 0);
+                    _mgr.RequestSendResources(ProtocolConstants.HostPlayerId, 0, 100);
                 }
-                else if (_phase == 1 && _timer > 6.5f)
+                else if (_phase == 1 && _timer > 7.5f)
                 {
                     Player p5 = g.players[5];
-                    bool ok = g.locallyControlledPlayer == p5 && g.players[4].startCircle != p5.startCircle && _mgr.ClientSync.ReceivedSnapshots >= 10;
-                    MpLog.Info("[VERIFY][CLIENT] COOP PhaseC snapshots=" + _mgr.ClientSync.ReceivedSnapshots + " p5WoodAfter=" + p5.resources[0] + " entities=" + _mgr.Registry.Count);
+                    bool ok = g.locallyControlledPlayer == p5 && g.players[4].startCircle != p5.startCircle && _pauseBlockedOk && _mgr.ClientSync.ReceivedSnapshots >= 10;
+                    MpLog.Info("[VERIFY][CLIENT] COOP PhaseC snapshots=" + _mgr.ClientSync.ReceivedSnapshots + " p5WoodAfter=" + p5.resources[0] + " pauseBlocked=" + _pauseBlockedOk + " entities=" + _mgr.Registry.Count);
                     MpLog.Info(ok ? "[VERIFY][CLIENT] PASS:COOP" : "[VERIFY][CLIENT] FAIL:COOP");
                     _done = true;
                 }
             }
+        }
+
+        private void UpdateReconnect(SessionState s, General g)
+        {
+            if (s.IsHost)
+            {
+                if (_phase == 1 && _mgr.ClientSync != null && _timer > 10.0f && s.HandshakeClientsCount >= 1 && _mgr.HostSync.LastSeq >= 10)
+                {
+                    bool ok = s.MatchRoster.Count == 1 && s.MatchRoster[0].ActivePeerId > 0 && _reconnectTriggered;
+                    MpLog.Info("[VERIFY][HOST] RECONNECT summary: roster=" + s.MatchRoster.Count
+                        + " activePeer=" + (s.MatchRoster.Count > 0 ? s.MatchRoster[0].ActivePeerId : -1)
+                        + " reconnectSeen=" + _reconnectTriggered
+                        + " lastSeq=" + _mgr.HostSync.LastSeq);
+                    MpLog.Info(ok ? "[VERIFY][HOST] PASS:RECONNECT" : "[VERIFY][HOST] FAIL:RECONNECT");
+                    _done = true;
+                }
+                if (_phase == 1 && s.MatchRoster.Count > 0 && s.MatchRoster[0].ActivePeerId < 0)
+                {
+                    _reconnectTriggered = true;
+                }
+            }
+            else if (_mgr.Config.AutoRole == "client")
+            {
+                if (_phase == 0 && _mgr.ClientSync.ReceivedSnapshots >= 15)
+                {
+                    _phase = 1;
+                    _timer = 0f;
+                    MpLog.Info("[VERIFY][CLIENT] RECONNECT PhaseA disconnecting intentionally at snap=" + _mgr.ClientSync.ReceivedSnapshots + " levelDuration=" + g.levelDuration);
+                    _mgr.Disconnect("Test disconnect", preserveReconnect: true);
+                }
+                else if (_phase == 1 && _timer > 1.5f)
+                {
+                    _phase = 2;
+                    _timer = 0f;
+                    MpLog.Info("[VERIFY][CLIENT] RECONNECT PhaseB calling ReconnectClient() canReconnect=" + s.CanReconnect);
+                    _mgr.ReconnectClient();
+                }
+                else if (_phase == 2 && s.IsClientInMatch && _mgr.ClientSync.ReceivedSnapshots >= 12)
+                {
+                    int hiddenVisibleBugCount = 0;
+                    if (g.allThings != null)
+                    {
+                        for (int ti = 0; ti < g.allThings.Count; ti++)
+                        {
+                            Thing t = g.allThings[ti];
+                            if (t != null && t.hasBeenDestroyed == 0 && t.circle != null && t.circle.isVisible > 0 && t.visualGroup != null && !t.visualGroup.activeSelf)
+                            {
+                                hiddenVisibleBugCount++;
+                            }
+                        }
+                    }
+                    bool ok = s.ClientPlayerId == ProtocolConstants.SeparateClientPlayerId && g.levelDuration > 0 && hiddenVisibleBugCount == 0;
+                    MpLog.Info("[VERIFY][CLIENT] RECONNECT PhaseC reconnected OK! myId=P" + s.ClientPlayerId
+                        + " levelDuration=" + g.levelDuration
+                        + " snapshots=" + _mgr.ClientSync.ReceivedSnapshots
+                        + " hiddenVisibleBugCount=" + hiddenVisibleBugCount);
+                    MpLog.Info(ok ? "[VERIFY][CLIENT] PASS:RECONNECT" : "[VERIFY][CLIENT] FAIL:RECONNECT");
+                    _done = true;
+                }
+            }
+        }
+
+        private static ThingType FindHealerType(General g)
+        {
+            for (int i = 0; i < g.manageContent.thingTypes.Count; i++)
+            {
+                ThingType tt = g.manageContent.thingTypes[i];
+                if (tt != null && tt.healAmount > 0 && tt.isMobile > 0 && tt.inDLCs.Count == 0)
+                {
+                    return tt;
+                }
+            }
+            return null;
         }
 
         private static ThingType FindAffordableMobile(General g, Player p)

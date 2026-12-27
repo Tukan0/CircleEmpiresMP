@@ -10,6 +10,7 @@ namespace CircleEmpiresMP.Plugin
         private GameObject _lobbyBackdropGo;
         private RectTransform _hudBlockerRt;
         private RectTransform _specBlockerRt;
+        private RectTransform _tributeBlockerRt;
 
         public static bool IsLobbyBlocking
         {
@@ -29,6 +30,7 @@ namespace CircleEmpiresMP.Plugin
             Vector2 guiMouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
             if (mgr.Hud.HasVisibleRect && mgr.Hud.LastHudRect.Contains(guiMouse)) return true;
             if (mgr.Hud.HasSpectatorRect && mgr.Hud.LastSpectatorRect.Contains(guiMouse)) return true;
+            if (mgr.Hud.HasTributeRect && mgr.Hud.LastTributeRect.Contains(guiMouse)) return true;
             return false;
         }
 
@@ -87,6 +89,18 @@ namespace CircleEmpiresMP.Plugin
             specImg.color = new Color(0f, 0f, 0f, 0f);
             specImg.raycastTarget = true;
             specGo.SetActive(false);
+
+            // 4. Invisible raycast blocker synced to the Resource Tribute panel
+            GameObject tribGo = new GameObject("TributeBlocker");
+            tribGo.transform.SetParent(_canvasGo.transform, false);
+            _tributeBlockerRt = tribGo.AddComponent<RectTransform>();
+            _tributeBlockerRt.anchorMin = Vector2.zero;
+            _tributeBlockerRt.anchorMax = Vector2.zero;
+            _tributeBlockerRt.pivot = Vector2.zero;
+            Image tribImg = tribGo.AddComponent<Image>();
+            tribImg.color = new Color(0f, 0f, 0f, 0f);
+            tribImg.raycastTarget = true;
+            tribGo.SetActive(false);
         }
 
         public void SyncState()
@@ -123,6 +137,19 @@ namespace CircleEmpiresMP.Plugin
                 if (showSpec)
                 {
                     SyncRect(_specBlockerRt, _mgr.Hud.LastSpectatorRect);
+                }
+            }
+
+            if (_tributeBlockerRt != null)
+            {
+                bool showTrib = !lobbyOpen && _mgr.Hud != null && _mgr.Hud.HasTributeRect;
+                if (_tributeBlockerRt.gameObject.activeSelf != showTrib)
+                {
+                    _tributeBlockerRt.gameObject.SetActive(showTrib);
+                }
+                if (showTrib)
+                {
+                    SyncRect(_tributeBlockerRt, _mgr.Hud.LastTributeRect);
                 }
             }
         }

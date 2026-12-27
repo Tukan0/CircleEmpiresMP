@@ -107,7 +107,7 @@ namespace CircleEmpiresMP.Plugin
             using (NetSyncGuard.Enter())
             {
                 g.levelDuration = pkt.LevelDuration;
-                g.isPaused = pkt.IsPaused ? 1 : 0;
+                g.isPaused = (g.levelIsFinished != 0 && pkt.IsPaused) ? 1 : 0;
 
                 // 1. Circle deltas first so newly spawned things inherit correct circle visibility
                 bool circlesChanged = false;

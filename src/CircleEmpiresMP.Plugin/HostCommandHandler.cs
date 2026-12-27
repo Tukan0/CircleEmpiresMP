@@ -75,9 +75,12 @@ namespace CircleEmpiresMP.Plugin
                         break;
 
                     case ClientCommandType.TogglePause:
-                        if (cmd.Int1 > 0) g.Pause();
-                        else g.UnPause();
-                        MpLog.Info("[HOST-CMD] Pause set to " + g.isPaused + " by peer#" + peerId + " (P" + cid + ").");
+                        // Non-blocking pause in MP: ignore client pause toggles
+                        MpLog.Info("[HOST-CMD] Ignored TogglePause from peer#" + peerId + " (non-blocking MP pause).");
+                        break;
+
+                    case ClientCommandType.SendResources:
+                        _mgr.TryTransferResources(cid, cmd.Int1, cmd.Int2, cmd.X);
                         break;
                 }
             }

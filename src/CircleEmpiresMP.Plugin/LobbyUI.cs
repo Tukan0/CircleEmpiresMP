@@ -33,11 +33,9 @@ namespace CircleEmpiresMP.Plugin
         private float _lastNickSyncTime;
         private string _lastSyncedNick = "";
 
-        // Hover tooltip tracking (updated cleanly in Repaint, consumed after GUILayout.Window)
+        // Hover tooltip tracking (cleared inside DrawWindow Repaint, rendered as top-most window)
         private Race _hoveredRace;
-        private Race _nextHoveredRace;
         private Vector2 _hoverScreenPos;
-        private Vector2 _nextHoverScreenPos;
 
         private GUIStyle _windowStyle;
         private GUIStyle _cardStyle;
@@ -269,7 +267,6 @@ namespace CircleEmpiresMP.Plugin
             if (!_visible)
             {
                 _hoveredRace = null;
-                _nextHoveredRace = null;
             }
             else
             {
@@ -295,16 +292,7 @@ namespace CircleEmpiresMP.Plugin
             _windowRect.x = Mathf.Clamp(_windowRect.x, 4f, Mathf.Max(4f, Screen.width - _windowRect.width - 4f));
             _windowRect.y = Mathf.Clamp(_windowRect.y, 4f, Mathf.Max(4f, Screen.height - _windowRect.height - 4f));
 
-            bool isRepaint = Event.current.type == EventType.Repaint;
-            if (isRepaint) _nextHoveredRace = null;
-
             _windowRect = GUILayout.Window(MainWindowId, _windowRect, DrawWindow, "Circle Empires MP v" + Plugin.PluginVersion + " — Lobby [F8]", _windowStyle);
-
-            if (isRepaint)
-            {
-                _hoveredRace = _nextHoveredRace;
-                _hoverScreenPos = _nextHoverScreenPos;
-            }
 
             if (_hoveredRace != null)
             {
@@ -314,6 +302,10 @@ namespace CircleEmpiresMP.Plugin
 
         private void DrawWindow(int id)
         {
+            if (Event.current.type == EventType.Repaint)
+            {
+                _hoveredRace = null;
+            }
             SessionState s = _mgr.Session;
             LobbyStatePacket lobby = s.Lobby;
 
@@ -387,6 +379,19 @@ namespace CircleEmpiresMP.Plugin
 
         private void DrawPreLobby(SessionState s, LobbyStatePacket lobby)
         {
+            if (s.CanReconnect && !string.IsNullOrEmpty(s.LastConnectedIp))
+            {
+                GUILayout.BeginHorizontal(_cardStyle);
+                GUILayout.Label("Ostatni mecz nadal może trwać (" + s.LastConnectedIp + ":" + s.LastConnectedPort + ").", _sectionStyle);
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button("Wróć do gry", _greenBtnStyle, GUILayout.Width(130), GUILayout.Height(28)))
+                {
+                    _mgr.ReconnectClient();
+                }
+                GUILayout.EndHorizontal();
+                GUILayout.Space(4);
+            }
+
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Znajdź grę (LAN / Radmin VPN / ZeroTier)", _preLobbyTab == 0 ? _tabActiveStyle : _tabStyle, GUILayout.Height(30)))
             {
@@ -450,13 +455,16 @@ namespace CircleEmpiresMP.Plugin
                     GUILayout.EndVertical();
 
                     GUILayout.FlexibleSpace();
-                    string stateLabel = g.InMatch ? "W TRAKCIE" : (g.PlayerCount + "/" + g.MaxPlayers);
-                    GUILayout.Label(stateLabel, g.InMatch || g.PlayerCount >= g.MaxPlayers ? _badgeWarnStyle : _badgeBlueStyle, GUILayout.Width(76), GUILayout.Height(24));
+                    bool canReconnect = g.InMatch && g.PlayerCount < g.MaxPlayers && g.ProtocolVersion == ProtocolConstants.ProtocolVersion;
+                    bool canJoin = (!g.InMatch || canReconnect) && g.PlayerCount < g.MaxPlayers && g.ProtocolVersion == ProtocolConstants.ProtocolVersion;
+                    string stateLabel = canReconnect
+                        ? ("POWRÓT " + g.PlayerCount + "/" + g.MaxPlayers)
+                        : (g.InMatch ? "W TRAKCIE" : (g.PlayerCount + "/" + g.MaxPlayers));
+                    GUILayout.Label(stateLabel, (g.InMatch && !canReconnect) || g.PlayerCount >= g.MaxPlayers ? _badgeWarnStyle : _badgeBlueStyle, GUILayout.Width(86), GUILayout.Height(24));
                     GUILayout.Space(6);
 
-                    bool canJoin = !g.InMatch && g.PlayerCount < g.MaxPlayers && g.ProtocolVersion == ProtocolConstants.ProtocolVersion;
                     GUI.enabled = canJoin;
-                    if (GUILayout.Button("Dołącz", _greenBtnStyle, GUILayout.Width(80), GUILayout.Height(30)))
+                    if (GUILayout.Button(canReconnect ? "Wróć" : "Dołącz", _greenBtnStyle, GUILayout.Width(80), GUILayout.Height(30)))
                     {
                         _joinIpText = g.HostIp;
                         _joinPortText = g.TcpPort.ToString();
@@ -629,8 +637,8 @@ namespace CircleEmpiresMP.Plugin
 
                 if (Event.current.type == EventType.Repaint && slotRace != null && GUILayoutUtility.GetLastRect().Contains(Event.current.mousePosition))
                 {
-                    _nextHoveredRace = slotRace;
-                    _nextHoverScreenPos = GUIUtility.GUIToScreenPoint(Event.current.mousePosition);
+                    _hoveredRace = slotRace;
+                    _hoverScreenPos = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
                 }
             }
 
@@ -659,7 +667,8 @@ namespace CircleEmpiresMP.Plugin
             const int cols = 4;
             float tileW = Mathf.Floor((leftWidth - 46f) / cols);
             float tileH = 82f;
-            _raceScroll = GUILayout.BeginScrollView(_raceScroll, GUILayout.Height(225));
+            Race selectedRaceObj = null;
+            _raceScroll = GUILayout.BeginScrollView(_raceScroll, GUILayout.Height(192));
             for (int i = 0; i < races.Count; i += cols)
             {
                 GUILayout.BeginHorizontal();
@@ -670,6 +679,7 @@ namespace CircleEmpiresMP.Plugin
                     {
                         Race r = races[idx];
                         bool active = selectedRaceId == r.id;
+                        if (active) selectedRaceObj = r;
                         Rect tileRect = GUILayoutUtility.GetRect(tileW, tileH, GUILayout.Width(tileW), GUILayout.Height(tileH));
                         bool hovered = tileRect.Contains(Event.current.mousePosition);
 
@@ -677,8 +687,8 @@ namespace CircleEmpiresMP.Plugin
                         {
                             if (hovered)
                             {
-                                _nextHoveredRace = r;
-                                _nextHoverScreenPos = GUIUtility.GUIToScreenPoint(Event.current.mousePosition);
+                                _hoveredRace = r;
+                                _hoverScreenPos = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
                             }
 
                             GUI.DrawTexture(tileRect, active ? _texTileSelected : (hovered ? _texTileHover : _texTile));
@@ -724,6 +734,13 @@ namespace CircleEmpiresMP.Plugin
                 GUILayout.Space(4);
             }
             GUILayout.EndScrollView();
+            if (selectedRaceObj != null)
+            {
+                string previewText = selectedRaceObj.name;
+                if (!string.IsNullOrEmpty(selectedRaceObj.description)) previewText += " — " + selectedRaceObj.description;
+                if (!string.IsNullOrEmpty(selectedRaceObj.perkDescription)) previewText += " | " + selectedRaceObj.perkDescription;
+                GUILayout.Label(previewText, _mutedStyle, GUILayout.Height(32f));
+            }
             GUILayout.EndVertical();
 
             // Lobby Chat Card

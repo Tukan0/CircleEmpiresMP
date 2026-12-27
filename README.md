@@ -40,7 +40,9 @@ Select one of three multiplayer modes inside the in-game lobby (Main Menu or pre
 
 - **Up to 4 players simultaneously:** Host + up to 3 Clients (`P4–P7`) with per-client Fog of War, independent economy, Spectator Mode on elimination, and Host kick controls.
 - **Full Lobby Browser & Persistence (`F8`):** Automatic LAN / Radmin VPN / ZeroTier discovery (`UDP 25566`), saved nicknames/settings, lobby chat, Copy IP button, **modal input blocking** (clicking the lobby never clicks underlying game buttons), **leader portraits**, and **floating hover tooltips** showing descriptions, perks, starting bonuses, and units.
-- **Host-authoritative TCP networking** on default port **`25565`** with length-prefixed framing and mod version verification (`Protocol v4`).
+- **Host-authoritative TCP networking** on default port **`25565`** with length-prefixed framing and mod version verification (`Protocol v5`).
+- **Non-blocking Pause & Mid-Match Reconnect:** Opening the Escape menu or quitting never freezes other players; disconnected players can seamlessly rejoin an active match (`Wróć do gry` in HUD/Lobby).
+- **Allied Co-op Teamwork:** Units pass through allied gates, allied healers/medics heal damaged allies, and players can send **resource tributes** (`Zasoby` panel in the HUD: Wood / Food / Gold).
 - **Smooth synchronization:** 20 Hz delta snapshots, client-side linear interpolation for units and projectiles, walk/attack animation synchronization, and melee/ranged/particle attack visuals.
 - **Multi-build support:** Clients can continuously place units and buildings without selection resets.
 - **Per-player Fog of War & throttling:** Dedicated Fog of War tracking in Separate Empires modes with reduced update frequency for hidden circles on large maps.

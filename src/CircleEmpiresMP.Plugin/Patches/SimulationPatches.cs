@@ -15,6 +15,25 @@ namespace CircleEmpiresMP.Plugin.Patches
             t.UpdateVisibilityToCamera();
             if (t.visibleToCamera == 0) return;
             GameReflect.UpdateSpriteFreezePoison(t);
+            if (t.thingType != null && t.thingType.isWall > 0 && t.wallPoint != null && t.wallPoint.HasConnection() > 0 && t.circle != null && t.player != null)
+            {
+                MultiplayerManager mgr = MultiplayerManager.Instance;
+                MpMode mode = (mgr != null) ? mgr.Session.CurrentMode : MpMode.ArchonCoop;
+                int humanCount = (mgr != null) ? mgr.Session.HumanPlayersCount : 2;
+                bool open = ThingQuickTimerAllyGatePatch.HasAlliedMobileInGateRect(t, t.circle, mode, humanCount);
+                if (!open && t.circle.connectedCircles != null)
+                {
+                    for (int ci = 0; ci < t.circle.connectedCircles.Count; ci++)
+                    {
+                        if (ThingQuickTimerAllyGatePatch.HasAlliedMobileInGateRect(t, t.circle.connectedCircles[ci], mode, humanCount))
+                        {
+                            open = true;
+                            break;
+                        }
+                    }
+                }
+                t.SetGateStatus(open ? 1 : 0);
+            }
             if (isPaused) return;
             GameReflect.InvokeClientUiHooks(t);
 

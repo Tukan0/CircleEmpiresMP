@@ -191,17 +191,20 @@ namespace CircleEmpiresMP.Plugin
         {
             LobbyStatePacket l = Session.Lobby;
             string room = !string.IsNullOrEmpty(Session.RoomName) ? Session.RoomName : ("Pokój " + Session.DisplayHostName);
+            int maxPlayers = Session.IsInMatch
+                ? (Session.CurrentMode == MpMode.ArchonCoop ? ProtocolConstants.MaxHumanPlayers : Session.HumanPlayersCount)
+                : ProtocolConstants.MaxHumanPlayers;
             return new LanBeaconData
             {
                 ProtocolVersion = ProtocolConstants.ProtocolVersion,
                 TcpPort = Session.HostPort,
-                Mode = l.Mode,
+                Mode = Session.IsInMatch ? Session.CurrentMode : l.Mode,
                 GameModeId = l.GameModeId,
                 MapSize = l.MapSize,
                 Difficulty = l.Difficulty,
                 AiCount = l.AiCount,
-                PlayerCount = (byte)Mathf.Min(ProtocolConstants.MaxHumanPlayers, 1 + Session.HandshakeClientsCount),
-                MaxPlayers = ProtocolConstants.MaxHumanPlayers,
+                PlayerCount = (byte)Mathf.Min(maxPlayers, 1 + Session.HandshakeClientsCount),
+                MaxPlayers = (byte)maxPlayers,
                 InMatch = Session.IsInMatch,
                 HostName = Session.DisplayHostName,
                 RoomName = room
@@ -219,6 +222,9 @@ namespace CircleEmpiresMP.Plugin
             }
             if (Discovery != null) Discovery.Stop();
             Session.DisconnectReason = "";
+            Session.LastConnectedIp = ip;
+            Session.LastConnectedPort = port;
+            Session.CanReconnect = false;
             Session.Role = MpRole.Client;
             Session.LocalPeerId = 0;
             Session.Peers.Clear();
@@ -231,8 +237,16 @@ namespace CircleEmpiresMP.Plugin
             Transport.StartClient(ip, port);
         }
 
-        public void Disconnect(string reason)
+        public void ReconnectClient()
         {
+            if (string.IsNullOrEmpty(Session.LastConnectedIp)) return;
+            string nick = !string.IsNullOrEmpty(Config.Nick) ? Config.Nick : (!string.IsNullOrEmpty(Session.Lobby.ClientName) ? Session.Lobby.ClientName : ModSettings.PlayerName);
+            StartClient(Session.LastConnectedIp, Session.LastConnectedPort > 0 ? Session.LastConnectedPort : ProtocolConstants.DefaultPort, nick);
+        }
+
+        public void Disconnect(string reason, bool preserveReconnect = false)
+        {
+            bool keepReconnect = preserveReconnect && Session.IsClient && !string.IsNullOrEmpty(Session.LastConnectedIp);
             if (Discovery != null) Discovery.Stop();
             Transport.Stop();
             Session.Role = MpRole.None;
@@ -240,6 +254,7 @@ namespace CircleEmpiresMP.Plugin
             Session.Peers.Clear();
             Session.PeerConnected = false;
             Session.HandshakeComplete = false;
+            Session.CanReconnect = keepReconnect;
             Session.StatusText = "Idle";
             Session.DisconnectReason = reason ?? "";
             Session.LobbyChat.Clear();
@@ -252,6 +267,61 @@ namespace CircleEmpiresMP.Plugin
                 CmdHandler.Reset();
                 Stats.Reset();
             }
+        }
+
+        public void RequestSendResources(int targetPlayerId, int resId, int amount)
+        {
+            if (!Session.IsInMatch || Session.CurrentMode == MpMode.ArchonCoop || amount <= 0 || resId < 0 || resId > 2) return;
+            if (Session.IsLocalSpectator) return;
+            if (Session.IsHost)
+            {
+                TryTransferResources(ProtocolConstants.HostPlayerId, targetPlayerId, resId, amount);
+            }
+            else if (Session.IsClient)
+            {
+                SendClientCommand(new ClientCommandPacket
+                {
+                    CommandType = ClientCommandType.SendResources,
+                    Int1 = targetPlayerId,
+                    Int2 = resId,
+                    X = amount
+                });
+            }
+        }
+
+        public bool TryTransferResources(int fromPlayerId, int toPlayerId, int resId, int amount)
+        {
+            if (!Session.IsHostInMatch || Session.CurrentMode == MpMode.ArchonCoop) return false;
+            if (fromPlayerId == toPlayerId || resId < 0 || resId > 2 || amount <= 0) return false;
+            int first = ProtocolConstants.FirstActivePlayerId;
+            int last = first + Mathf.Clamp(Session.HumanPlayersCount, 1, ProtocolConstants.MaxHumanPlayers) - 1;
+            if (fromPlayerId < first || fromPlayerId > last || toPlayerId < first || toPlayerId > last) return false;
+            if (Session.IsPlayerEliminated(fromPlayerId) || Session.IsPlayerEliminated(toPlayerId)) return false;
+
+            General g = GeneralRef;
+            if (g == null || fromPlayerId >= g.players.Count || toPlayerId >= g.players.Count) return false;
+            Player src = g.players[fromPlayerId];
+            Player dst = g.players[toPlayerId];
+            if (src == null || dst == null || src.resources == null || dst.resources == null) return false;
+            if (resId >= src.resources.Count || resId >= dst.resources.Count) return false;
+            if (src.resources[resId] < amount) return false;
+
+            src.resources[resId] -= amount;
+            dst.resources[resId] += amount;
+            if (g.manageUI != null) g.manageUI.UpdateResourceShowing();
+            HostSync.ForceSendImmediate();
+
+            string resName = resId == 0 ? "Drewna" : (resId == 1 ? "Jedzenia" : "Złota");
+            string msg = Session.GetPlayerDisplayName(fromPlayerId) + " wysłał " + amount + " " + resName + " do " + Session.GetPlayerDisplayName(toPlayerId) + "!";
+            MpLog.Info("[TRIBUTE] P" + fromPlayerId + " -> P" + toPlayerId + " +" + amount + " res=" + resId);
+            if (Hud != null) Hud.ShowToast(msg);
+            Transport.Broadcast(PacketType.Notice, new NoticePacket { Message = "[TRIBUTE]" + msg }.ToBytes());
+            if (dst.startCircle != null && dst.startCircle.isVisible > 0 && g.manageUI != null)
+            {
+                Color c = resId == 0 ? new Color(0.75f, 0.52f, 0.28f) : (resId == 1 ? new Color(0.55f, 0.92f, 0.45f) : new Color(1f, 0.86f, 0.30f));
+                g.manageUI.CreateFlyingLabel(dst.startCircle.currentPos.x, dst.startCircle.currentPos.y, "+" + amount + " " + resName, c);
+            }
+            return true;
         }
 
         public void KickPeer(int peerId)
@@ -525,6 +595,18 @@ namespace CircleEmpiresMP.Plugin
 
                 Session.ApplyingMatchStart = false;
                 Session.IsInMatch = true;
+                Session.MatchRoster.Clear();
+                for (int i = 0; i < clients.Count; i++)
+                {
+                    PeerSlotState peer = clients[i];
+                    Session.MatchRoster.Add(new MatchHumanSlot
+                    {
+                        PlayerId = peer.PlayerId,
+                        Name = !string.IsNullOrEmpty(peer.Name) ? peer.Name : ("Client" + (i + 1)),
+                        RaceId = peer.RaceId,
+                        ActivePeerId = peer.PeerId
+                    });
+                }
                 CmdHandler.Reset();
                 HostSync.Reset();
                 Stats.Reset();
@@ -674,7 +756,15 @@ namespace CircleEmpiresMP.Plugin
             {
                 Session.PeerConnected = false;
                 Session.HandshakeComplete = false;
-                Session.DisconnectReason = "Disconnected: " + reason;
+                if (Session.IsInMatch && !Session.MatchEnded && !string.IsNullOrEmpty(Session.LastConnectedIp))
+                {
+                    Session.CanReconnect = true;
+                    Session.DisconnectReason = "Rozłączono — możesz wrócić do gry!";
+                }
+                else
+                {
+                    Session.DisconnectReason = "Disconnected: " + reason;
+                }
                 Session.StatusText = "Disconnected";
                 MpLog.Warn("Disconnected from host: " + reason);
             }
@@ -690,6 +780,16 @@ namespace CircleEmpiresMP.Plugin
                     Session.Peers.Remove(peerId);
                 }
                 HostSync.RemovePeer(peerId);
+                if (Session.IsInMatch)
+                {
+                    for (int i = 0; i < Session.MatchRoster.Count; i++)
+                    {
+                        if (Session.MatchRoster[i] != null && Session.MatchRoster[i].ActivePeerId == peerId)
+                        {
+                            Session.MatchRoster[i].ActivePeerId = -1;
+                        }
+                    }
+                }
                 Session.PeerConnected = Session.HandshakeClientsCount > 0;
                 Session.HandshakeComplete = Session.PeerConnected;
                 UpdateHostStatusText();
@@ -697,9 +797,14 @@ namespace CircleEmpiresMP.Plugin
 
                 if (wasHandshaked)
                 {
-                    BroadcastSystemChat(name + " opuścił pokój.");
-                    if (!Session.IsInMatch)
+                    if (Session.IsInMatch)
                     {
+                        BroadcastSystemChat(name + " rozłączył się (miejsce czeka na powrót).");
+                        if (Hud != null) Hud.ShowToast(name + " rozłączył się (może wrócić).");
+                    }
+                    else
+                    {
+                        BroadcastSystemChat(name + " opuścił pokój.");
                         Session.RebuildLobbyPlayersList();
                         BroadcastLobbyState();
                     }
@@ -724,7 +829,60 @@ namespace CircleEmpiresMP.Plugin
                             }
                             else if (Session.IsInMatch)
                             {
-                                rejectReason = "Mecz już trwa — nie można dołączyć w trakcie gry.";
+                                MatchHumanSlot reopenSlot = Session.FindDisconnectedSlotForReconnect(Session.CurrentMode, hello.PlayerName);
+                                if (reopenSlot == null)
+                                {
+                                    rejectReason = "Mecz już trwa (brak wolnych miejsc do powrotu).";
+                                }
+                                else
+                                {
+                                    PeerSlotState rPeer;
+                                    if (!Session.Peers.TryGetValue(peerId, out rPeer))
+                                    {
+                                        rPeer = new PeerSlotState { PeerId = peerId };
+                                        Session.Peers[peerId] = rPeer;
+                                    }
+                                    rPeer.HandshakeComplete = true;
+                                    rPeer.PlayerId = reopenSlot.PlayerId;
+                                    rPeer.RaceId = reopenSlot.RaceId;
+                                    rPeer.Name = ModSettings.SanitizeNick(hello.PlayerName, reopenSlot.Name);
+                                    reopenSlot.ActivePeerId = peerId;
+                                    if (Session.CurrentMode != MpMode.ArchonCoop && reopenSlot.PlayerId >= 0 && reopenSlot.PlayerId < Session.PlayerNames.Length)
+                                    {
+                                        Session.PlayerNames[reopenSlot.PlayerId] = rPeer.Name;
+                                    }
+
+                                    Transport.SendTo(peerId, PacketType.HelloAck, new HelloAckPacket
+                                    {
+                                        Accepted = true,
+                                        ProtocolVersion = ProtocolConstants.ProtocolVersion,
+                                        Message = "RECONNECT",
+                                        AssignedPeerId = peerId
+                                    }.ToBytes());
+
+                                    General gLive = GeneralRef;
+                                    if (gLive != null)
+                                    {
+                                        HostFogTracker fog;
+                                        MatchStartSnapshotPacket snap = MatchSync.BuildStartSnapshot(this, gLive, reopenSlot.PlayerId, out fog);
+                                        HostSync.PrimePeerFromStartSnapshot(peerId, reopenSlot.PlayerId, gLive, snap, fog);
+                                        Transport.SendTo(peerId, PacketType.MatchStartSnapshot, snap.ToBytes());
+                                        if (Session.IsPlayerEliminated(reopenSlot.PlayerId))
+                                        {
+                                            Transport.SendTo(peerId, PacketType.MatchEnd, new MatchEndPacket
+                                            {
+                                                Result = 2,
+                                                Message = "Wróciłeś do gry jako obserwator."
+                                            }.ToBytes());
+                                        }
+                                    }
+                                    Session.PeerConnected = true;
+                                    Session.HandshakeComplete = true;
+                                    MpLog.Info("[RECONNECT] Peer #" + peerId + " '" + rPeer.Name + "' reclaimed P" + reopenSlot.PlayerId + " mid-match!");
+                                    if (Hud != null) Hud.ShowToast(rPeer.Name + " wrócił do gry!");
+                                    BroadcastSystemChat(rPeer.Name + " wrócił do gry!");
+                                    break;
+                                }
                             }
                             else if (Session.HandshakeClientsCount >= ProtocolConstants.MaxClients)
                             {
@@ -936,6 +1094,12 @@ namespace CircleEmpiresMP.Plugin
                                 // Relay chat message to all other connected clients
                                 Transport.Broadcast(PacketType.Notice, pkt.Payload, peerId);
                             }
+                        }
+                        else if (n.Message != null && n.Message.StartsWith("[TRIBUTE]"))
+                        {
+                            string tMsg = n.Message.Substring(9);
+                            MpLog.Info("[TRIBUTE] " + tMsg);
+                            if (Hud != null) Hud.ShowToast(tMsg);
                         }
                         else
                         {

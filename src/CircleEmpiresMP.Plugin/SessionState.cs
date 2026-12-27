@@ -4,6 +4,14 @@ using CircleEmpiresMP.Protocol;
 
 namespace CircleEmpiresMP.Plugin
 {
+    public class MatchHumanSlot
+    {
+        public int PlayerId;
+        public string Name = "";
+        public int RaceId = 1;
+        public int ActivePeerId = -1; // -1 means disconnected / open for reconnect
+    }
+
     public class PeerSlotState
     {
         public int PeerId;
@@ -25,6 +33,11 @@ namespace CircleEmpiresMP.Plugin
         public string RoomName = "";
         public readonly List<string> LobbyChat = new List<string>();
         public readonly Dictionary<int, PeerSlotState> Peers = new Dictionary<int, PeerSlotState>();
+        public readonly List<MatchHumanSlot> MatchRoster = new List<MatchHumanSlot>();
+
+        public string LastConnectedIp = "";
+        public int LastConnectedPort = ProtocolConstants.DefaultPort;
+        public bool CanReconnect;
 
         public int LocalPeerId;
         public bool PeerConnected;
@@ -262,6 +275,59 @@ namespace CircleEmpiresMP.Plugin
             }
         }
 
+        public bool HasOpenReconnectSlot
+        {
+            get
+            {
+                if (!IsInMatch) return false;
+                if (CurrentMode == MpMode.ArchonCoop) return HandshakeClientsCount < ProtocolConstants.MaxClients;
+                for (int i = 0; i < MatchRoster.Count; i++)
+                {
+                    if (MatchRoster[i] != null && MatchRoster[i].ActivePeerId < 0) return true;
+                }
+                return false;
+            }
+        }
+
+        public MatchHumanSlot FindDisconnectedSlotForReconnect(MpMode mode, string nick)
+        {
+            if (mode == MpMode.ArchonCoop)
+            {
+                if (HandshakeClientsCount >= ProtocolConstants.MaxClients) return null;
+                for (int i = 0; i < MatchRoster.Count; i++)
+                {
+                    if (MatchRoster[i] != null && MatchRoster[i].ActivePeerId < 0) return MatchRoster[i];
+                }
+                MatchHumanSlot archonSlot = new MatchHumanSlot
+                {
+                    PlayerId = ProtocolConstants.HostPlayerId,
+                    Name = nick ?? "Client",
+                    RaceId = Lobby.HostRaceId,
+                    ActivePeerId = -1
+                };
+                MatchRoster.Add(archonSlot);
+                return archonSlot;
+            }
+
+            if (!string.IsNullOrEmpty(nick))
+            {
+                for (int i = 0; i < MatchRoster.Count; i++)
+                {
+                    MatchHumanSlot s = MatchRoster[i];
+                    if (s != null && s.ActivePeerId < 0 && string.Equals(s.Name, nick, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return s;
+                    }
+                }
+            }
+            for (int i = 0; i < MatchRoster.Count; i++)
+            {
+                MatchHumanSlot s = MatchRoster[i];
+                if (s != null && s.ActivePeerId < 0) return s;
+            }
+            return null;
+        }
+
         public void ResetMatchState()
         {
             IsInMatch = false;
@@ -273,6 +339,7 @@ namespace CircleEmpiresMP.Plugin
             SpectatorMessage = "";
             PendingStartSnapshot = null;
             MatchPlayerRaceIds = new int[0];
+            MatchRoster.Clear();
             foreach (PeerSlotState p in Peers.Values)
             {
                 if (p != null)

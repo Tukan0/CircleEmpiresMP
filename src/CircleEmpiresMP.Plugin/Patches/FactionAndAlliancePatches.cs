@@ -368,8 +368,38 @@ namespace CircleEmpiresMP.Plugin.Patches
     [HarmonyPatch(typeof(Thing), "MoveThePositions")]
     public static class ThingMoveThePositionsWallGuardPatch
     {
-        private static void Postfix(Thing __instance)
+        private struct WallSwapState
         {
+            public Thing Wall;
+            public Player OrigOwner;
+        }
+
+        private static void Prefix(Thing __instance, out WallSwapState __state)
+        {
+            __state = default(WallSwapState);
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || !mgr.Session.IsHostInMatch || mgr.Session.CurrentMode != MpMode.SeparateCoop) return;
+            if (__instance == null || __instance.player == null || __instance.circle == null || __instance.movementList == null || __instance.movementList.Count == 0) return;
+
+            Circle moveCircle = __instance.general != null ? __instance.general.CircleWithPoint(__instance.movementList[0].x, __instance.movementList[0].y, 0) : __instance.circle;
+            if (moveCircle != __instance.circle) return;
+
+            WallPoint wp = __instance.circle.WallPointClosestToPoint(__instance.movementList[0].x, __instance.movementList[0].y);
+            if (wp != null && wp.thing != null && wp.thing.player != null && wp.thing.player != __instance.player
+                && AllianceRules.ArePlayersAllied(MpMode.SeparateCoop, wp.thing.player.id, __instance.player.id, mgr.Session.HumanPlayersCount))
+            {
+                __state = new WallSwapState { Wall = wp.thing, OrigOwner = wp.thing.player };
+                // Temporarily match ownership so vanilla lets allied units walk straight through the gate without overwriting movementList
+                wp.thing.player = __instance.player;
+            }
+        }
+
+        private static void Postfix(Thing __instance, WallSwapState __state)
+        {
+            if (__state.Wall != null)
+            {
+                __state.Wall.player = __state.OrigOwner;
+            }
             MultiplayerManager mgr = MultiplayerManager.Instance;
             if (mgr == null || !mgr.Session.IsMultiplayerMatch || mgr.Session.CurrentMode != MpMode.SeparateCoop) return;
             if (__instance.targetThing != null && __instance.targetThing.thingType != null && __instance.targetThing.thingType.isWall > 0
@@ -377,6 +407,40 @@ namespace CircleEmpiresMP.Plugin.Patches
                 && AllianceRules.ArePlayersAllied(mgr.Session.CurrentMode, __instance.targetThing.player.id, __instance.player.id, mgr.Session.HumanPlayersCount))
             {
                 __instance.ResetTargetThing();
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(AStar), "CostBetweenPoints")]
+    public static class AStarCostBetweenPointsAllyPatch
+    {
+        private static void Postfix(APoint p1, APoint p2, Player tplayer, ref float __result)
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || !mgr.Session.IsHostInMatch || mgr.Session.CurrentMode != MpMode.SeparateCoop) return;
+            if (p1 == null || p2 == null || tplayer == null || p1.wallpoint == null || p1.wallpoint != p2.wallpoint) return;
+            Thing wall = p1.wallpoint.thing;
+            if (wall == null || wall.player == null || wall.player == tplayer || wall.thingType == null) return;
+            if (AllianceRules.ArePlayersAllied(MpMode.SeparateCoop, wall.player.id, tplayer.id, mgr.Session.HumanPlayersCount))
+            {
+                float adj = __result - (float)wall.thingType.pathFindingPenalty;
+                __result = adj < 1f ? 1f : adj;
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(AStar), "Heuristic")]
+    public static class AStarHeuristicAllyPatch
+    {
+        private static void Postfix(APoint p, Player tplayer, ref float __result)
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || !mgr.Session.IsHostInMatch || mgr.Session.CurrentMode != MpMode.SeparateCoop) return;
+            if (p == null || p.circle == null || p.circle.owner == null || tplayer == null || tplayer.isHumanPlayer <= 0) return;
+            if (p.circle.owner != tplayer && AllianceRules.ArePlayersAllied(MpMode.SeparateCoop, p.circle.owner.id, tplayer.id, mgr.Session.HumanPlayersCount))
+            {
+                float adj = __result - 10000f;
+                __result = adj < 0f ? 0f : adj;
             }
         }
     }
@@ -391,17 +455,121 @@ namespace CircleEmpiresMP.Plugin.Patches
             if (__instance.thingType == null || __instance.thingType.isWall <= 0 || __instance.wallPoint == null || __instance.wallPoint.HasConnection() <= 0) return;
             if (__instance.circle == null || __instance.player == null) return;
 
+            if (HasAlliedMobileInGateRect(__instance, __instance.circle, mgr.Session.CurrentMode, mgr.Session.HumanPlayersCount))
+            {
+                __instance.SetGateStatus(1);
+                return;
+            }
+            if (__instance.circle.connectedCircles != null)
+            {
+                for (int c = 0; c < __instance.circle.connectedCircles.Count; c++)
+                {
+                    if (HasAlliedMobileInGateRect(__instance, __instance.circle.connectedCircles[c], mgr.Session.CurrentMode, mgr.Session.HumanPlayersCount))
+                    {
+                        __instance.SetGateStatus(1);
+                        return;
+                    }
+                }
+            }
+        }
+
+        internal static bool HasAlliedMobileInGateRect(Thing gate, Circle c, MpMode mode, int humanCount)
+        {
+            if (c == null || c.things == null || gate == null || gate.player == null) return false;
+            for (int i = 0; i < c.things.Count; i++)
+            {
+                Thing other = c.things[i];
+                if (other == null || other.hasBeenDestroyed > 0 || other.thingType == null || other.thingType.isMobile <= 0 || other.player == null) continue;
+                if (AllianceRules.ArePlayersAllied(mode, other.player.id, gate.player.id, humanCount)
+                    && other.currentPos != null
+                    && gate.gateOpenRect.Contains(new UnityEngine.Vector2(other.currentPos.x, other.currentPos.y)))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    // ==================== ALLIED MEDIC HEALING (SEPARATE CO-OP) ====================
+
+    [HarmonyPatch(typeof(Thing), "SeekHealTarget")]
+    public static class ThingSeekHealTargetAllyPatch
+    {
+        private static void Postfix(Thing __instance)
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || !mgr.Session.IsHostInMatch || mgr.Session.CurrentMode != MpMode.SeparateCoop) return;
+            if (__instance == null || __instance.hasBeenDestroyed > 0 || __instance.targetThing != null) return;
+            if (__instance.thingType == null || __instance.thingType.healAmount <= 0 || __instance.circle == null || __instance.player == null) return;
+            if (__instance.circle.things == null) return;
+
             for (int i = 0; i < __instance.circle.things.Count; i++)
             {
-                Thing other = __instance.circle.things[i];
-                if (other == null || other.thingType == null || other.thingType.isMobile <= 0 || other.player == null) continue;
-                if (AllianceRules.ArePlayersAllied(mgr.Session.CurrentMode, other.player.id, __instance.player.id, mgr.Session.HumanPlayersCount)
-                    && other.currentPos != null
-                    && __instance.gateOpenRect.Contains(new UnityEngine.Vector2(other.currentPos.x, other.currentPos.y)))
+                Thing item = __instance.circle.things[i];
+                if (item == null || item.hasBeenDestroyed > 0 || item.thingType == null || item.player == null) continue;
+                if (item.player == __instance.player) continue;
+                if (!AllianceRules.ArePlayersAllied(MpMode.SeparateCoop, item.player.id, __instance.player.id, mgr.Session.HumanPlayersCount)) continue;
+                if (item.thingType.canBeAttacked == 1 && item.thingType.canBeHealed > 0 && (item.hp < item.hpMax || item.poisonDuration > 1))
                 {
-                    __instance.SetGateStatus(1);
+                    __instance.targetThing = item;
+                    if (item.currentPos != null && __instance.currentPos != null && V2Int.Distance(item.currentPos, __instance.currentPos) > __instance.thingType.range)
+                    {
+                        __instance.MoveToThing(item);
+                    }
                     break;
                 }
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(Thing), "HealAtTarget")]
+    public static class ThingHealAtTargetAllyPatch
+    {
+        private struct HealSwapState
+        {
+            public Thing Target;
+            public Player OrigOwner;
+        }
+
+        private static void Prefix(Thing __instance, out HealSwapState __state)
+        {
+            __state = default(HealSwapState);
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || !mgr.Session.IsHostInMatch || mgr.Session.CurrentMode != MpMode.SeparateCoop) return;
+            if (__instance == null || __instance.targetThing == null || __instance.player == null || __instance.targetThing.player == null) return;
+            if (__instance.targetThing.player == __instance.player) return;
+            if (AllianceRules.ArePlayersAllied(MpMode.SeparateCoop, __instance.targetThing.player.id, __instance.player.id, mgr.Session.HumanPlayersCount))
+            {
+                // Save BOTH target Thing and OrigOwner because HealAtTarget() resets targetThing = null when healed to full!
+                __state = new HealSwapState { Target = __instance.targetThing, OrigOwner = __instance.targetThing.player };
+                __instance.targetThing.player = __instance.player;
+            }
+        }
+
+        private static void Postfix(HealSwapState __state)
+        {
+            if (__state.Target != null)
+            {
+                __state.Target.player = __state.OrigOwner;
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(Thing), "ThingCanTargetOtherThing")]
+    public static class ThingCanTargetOtherThingAllyHealPatch
+    {
+        private static void Postfix(Thing myThing, Thing otherThing, ref int __result)
+        {
+            if (__result != 0) return;
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || !mgr.Session.IsMultiplayerMatch || mgr.Session.CurrentMode != MpMode.SeparateCoop) return;
+            if (myThing == null || otherThing == null || myThing.thingType == null || otherThing.thingType == null) return;
+            if (myThing.player == null || otherThing.player == null || myThing.player == otherThing.player) return;
+            if (myThing.thingType.healAmount != 0 && otherThing.thingType.canBeHealed > 0 && otherThing.hp < otherThing.hpMax
+                && AllianceRules.ArePlayersAllied(MpMode.SeparateCoop, myThing.player.id, otherThing.player.id, mgr.Session.HumanPlayersCount))
+            {
+                __result = 1;
             }
         }
     }

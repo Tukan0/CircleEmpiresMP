@@ -37,6 +37,7 @@ namespace CircleEmpiresMP.Plugin
                 ClientPlayerId = clientPlayerId,
                 BossCircleIdx = g.bossCircle != null ? g.circles.IndexOf(g.bossCircle) : -1,
                 HumanPlayersCount = s.HumanPlayersCount,
+                LevelDuration = g.levelDuration,
                 PlayerRaceIds = raceIds,
                 PlayerStartCircleIdxs = startCircleIdxs,
                 PlayerNames = names
@@ -94,6 +95,7 @@ namespace CircleEmpiresMP.Plugin
 
             using (NetSyncGuard.Enter())
             {
+                g.levelDuration = snap.LevelDuration;
                 // 1. Circles
                 for (int i = 0; i < snap.Circles.Count; i++)
                 {
@@ -103,6 +105,7 @@ namespace CircleEmpiresMP.Plugin
                         : g.manageContent.terrainTypes[0];
                     Circle c = gm.CreateCircle(ci.Id, ci.X, ci.Y, tt, ci.Difficulty, ci.Richness, 0);
                     c.owner = (ci.OwnerId >= 0 && ci.OwnerId < g.players.Count) ? g.players[ci.OwnerId] : g.players[0];
+                    c.contentIsCreated = 1;
                     c.RefreshWithTerrainType();
                     if (c.flagFlag != null)
                     {

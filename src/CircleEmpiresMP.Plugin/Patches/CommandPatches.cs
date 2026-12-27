@@ -217,25 +217,16 @@ namespace CircleEmpiresMP.Plugin.Patches
     [HarmonyPatch(typeof(General), "Pause")]
     public static class GeneralPausePatch
     {
-        private static bool Prefix()
+        private static bool Prefix(General __instance)
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
             if (mgr == null || NetSyncGuard.IsActive) return true;
-            if (mgr.Session.IsClientInMatch)
+            if (mgr.Session.IsMultiplayerMatch && (__instance == null || __instance.levelIsFinished == 0))
             {
-                mgr.SendClientCommand(new ClientCommandPacket { CommandType = ClientCommandType.TogglePause, Int1 = 1 });
+                // Never pause/freeze the multiplayer match for either player; menus can open without halting simulation.
                 return false;
             }
             return true;
-        }
-
-        private static void Postfix()
-        {
-            MultiplayerManager mgr = MultiplayerManager.Instance;
-            if (mgr != null && mgr.Session.IsHostInMatch && !NetSyncGuard.IsActive)
-            {
-                mgr.HostSync.ForceSendImmediate();
-            }
         }
     }
 
@@ -248,19 +239,49 @@ namespace CircleEmpiresMP.Plugin.Patches
             if (mgr == null || NetSyncGuard.IsActive) return true;
             if (mgr.Session.IsClientInMatch)
             {
-                mgr.SendClientCommand(new ClientCommandPacket { CommandType = ClientCommandType.TogglePause, Int1 = 0 });
                 return false;
             }
             return true;
         }
+    }
 
-        private static void Postfix()
+    [HarmonyPatch(typeof(ManageUI), "Update")]
+    public static class ManageUiUpdateEscapePatch
+    {
+        private static bool Prefix(ManageUI __instance)
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
-            if (mgr != null && mgr.Session.IsHostInMatch && !NetSyncGuard.IsActive)
+            if (mgr == null || !mgr.Session.IsMultiplayerMatch || __instance == null) return true;
+            if (__instance.inGameMenu != null && __instance.inGameMenu.activeSelf
+                && (__instance.statsMenu == null || !__instance.statsMenu.activeSelf)
+                && Input.GetKeyDown(KeyCode.Escape))
             {
-                mgr.HostSync.ForceSendImmediate();
+                __instance.inGameMenu.SetActive(false);
+                if (__instance.menuBackDarken != null) __instance.menuBackDarken.SetActive(false);
+                __instance.escapeRePressDelay = 0.25f;
+                return false;
             }
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(MainMenuButtons), "QuitAndShowFinish")]
+    public static class MainMenuButtonsQuitAndShowFinishPatch
+    {
+        private static bool Prefix()
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || !mgr.Session.IsMultiplayerMatch) return true;
+            if (mgr.Session.IsClient)
+            {
+                // Disconnect locally without ending Host's or other players' game, preserving reconnect info.
+                mgr.Disconnect("Opuszczono mecz — możesz wrócić przez Lobby [F8].", preserveReconnect: true);
+            }
+            else if (mgr.Session.IsHost)
+            {
+                mgr.Disconnect("Host opuścił mecz.");
+            }
+            return true;
         }
     }
 }

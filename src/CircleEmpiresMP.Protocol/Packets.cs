@@ -599,6 +599,7 @@ namespace CircleEmpiresMP.Protocol
         public int ClientPlayerId;
         public int BossCircleIdx;
         public int HumanPlayersCount = 2;
+        public int LevelDuration;
         public int[] PlayerRaceIds = new int[0];
         public int[] PlayerStartCircleIdxs = new int[0];
         public string[] PlayerNames = new string[0];
@@ -622,6 +623,7 @@ namespace CircleEmpiresMP.Protocol
                 bw.Write(ClientPlayerId);
                 bw.Write(BossCircleIdx);
                 bw.Write(HumanPlayersCount);
+                bw.Write(LevelDuration);
 
                 int pCount = PlayerRaceIds != null ? PlayerRaceIds.Length : 0;
                 bw.Write(pCount);
@@ -666,7 +668,8 @@ namespace CircleEmpiresMP.Protocol
                     Seed = br.ReadUInt32(),
                     ClientPlayerId = br.ReadInt32(),
                     BossCircleIdx = br.ReadInt32(),
-                    HumanPlayersCount = br.ReadInt32()
+                    HumanPlayersCount = br.ReadInt32(),
+                    LevelDuration = br.ReadInt32()
                 };
 
                 int pCount = br.ReadInt32();

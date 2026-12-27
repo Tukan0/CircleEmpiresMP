@@ -40,7 +40,9 @@ Przed rozpoczęciem meczu w lobby moda (Menu Główne lub klawisz **`F8`**) Host
 
 - **Do 4 graczy jednocześnie:** Host + do 3 Klientów (`P4–P7`) z niezależną mgłą wojny, osobną ekonomią, trybem obserwatora po eliminacji oraz możliwością wyrzucenia gracza przez Hosta.
 - **Pełnoprawne lobby i wyszukiwarka (`F8`):** automatyczne wykrywanie gier w LAN / Radmin VPN / ZeroTier (`UDP 25566`), zapisywane nicki i ustawienia, czat w lobby, przycisk Kopiuj IP, **blokowanie klikania przycisków gry pod oknem lobby**, **portrety liderów** oraz **opisy z bonusami przy najechaniu myszką**.
-- **Autorytatywny transport TCP** na domyślnym porcie **`25565`** z ramkowaniem pakietów i sprawdzaniem wersji moda (`Protokół v4`).
+- **Autorytatywny transport TCP** na domyślnym porcie **`25565`** z ramkowaniem pakietów i sprawdzaniem wersji moda (`Protokół v5`).
+- **Nieblokująca pauza i powrót do meczu:** otwarcie menu `ESC` lub wyjście z gry nie zatrzymuje pozostałych graczy; rozłączony gracz może wrócić do trwającej rozgrywki (`Wróć do gry` w HUD/Lobby).
+- **Współpraca w trybie Sojusz (Co-op):** jednostki przechodzą przez bramy sojusznika, medycy leczą rannych sojuszników, a gracze mogą przekazywać sobie **zasoby** (panel `Zasoby` w HUD: Drewno / Jedzenie / Złoto).
 - **Płynna synchronizacja:** snapshoty deltowe 20 Hz, liniowa interpolacja ruchu jednostek i pocisków po stronie klienta, synchronizacja animacji chodzenia/ataku oraz wizualizacji ataków wręcz, dystansowych i cząsteczkowych.
 - **Obsługa multi-build:** Klient może stawiać kolejne jednostki i budynki bez resetowania zaznaczenia.
 - **Osobna mgła wojny i throttling:** dedykowane śledzenie mgły wojny w trybach *Osobne Imperia* oraz ograniczenie częstotliwości aktualizacji ukrytych kół na dużych mapach.

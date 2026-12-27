@@ -136,6 +136,7 @@ namespace CircleEmpiresMP.Tests
                 ClientPlayerId = 5,
                 BossCircleIdx = -1,
                 HumanPlayersCount = 3,
+                LevelDuration = 12345,
                 PlayerRaceIds = new[] { 0, 0, 0, 0, 1, 2, 3 },
                 PlayerStartCircleIdxs = new[] { -1, -1, -1, -1, 0, 8, 2 },
                 PlayerNames = new[] { "", "", "", "", "Host", "P2", "P3", "" }
@@ -148,13 +149,14 @@ namespace CircleEmpiresMP.Tests
             Assert.Equal(MpMode.SeparatePvP, startRt.Mode);
             Assert.Equal(5, startRt.ClientPlayerId);
             Assert.Equal(3, startRt.HumanPlayersCount);
+            Assert.Equal(12345, startRt.LevelDuration);
             Assert.Equal("P3", startRt.PlayerNames[6]);
             Assert.Single(startRt.Circles);
             Assert.Single(startRt.Connections);
             Assert.Single(startRt.InitialThings);
             Assert.Equal(200, startRt.ClientEconomy.Resources[1]);
 
-            Assert.Equal(4, ProtocolConstants.ProtocolVersion);
+            Assert.Equal(5, ProtocolConstants.ProtocolVersion);
 
             var delta = new WorldDeltaSnapshotPacket
             {
@@ -194,17 +196,20 @@ namespace CircleEmpiresMP.Tests
 
             var cmd = ClientCommandPacket.FromBytes(new ClientCommandPacket
             {
-                CommandType = ClientCommandType.Move,
+                CommandType = ClientCommandType.SendResources,
                 CmdSeq = 33,
-                X = 1234,
+                X = 250,
                 Y = 5678,
-                Int1 = 1,
+                Int1 = 4,
                 Int2 = 2,
                 Byte1 = 99,
                 TargetNetId = 55,
                 SelectedNetIds = new uint[] { 10, 11, 12 }
             }.ToBytes());
-            Assert.Equal(ClientCommandType.Move, cmd.CommandType);
+            Assert.Equal(ClientCommandType.SendResources, cmd.CommandType);
+            Assert.Equal(250, cmd.X);
+            Assert.Equal(4, cmd.Int1);
+            Assert.Equal(2, cmd.Int2);
             Assert.Equal(33u, cmd.CmdSeq);
             Assert.Equal(new uint[] { 10, 11, 12 }, cmd.SelectedNetIds);
 
