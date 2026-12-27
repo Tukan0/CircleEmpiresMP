@@ -69,6 +69,11 @@ namespace CircleEmpiresMP.Plugin
                 UpdateReconnect(s, g);
                 return;
             }
+            if (_scenario == "rematch" && (s.MatchEnded || _phase >= 1))
+            {
+                UpdateRematch(s, g);
+                return;
+            }
 
             if (!s.IsInMatch) return;
 
@@ -77,6 +82,7 @@ namespace CircleEmpiresMP.Plugin
             else if (_scenario == "pvp3") UpdatePvP3(s, g);
             else if (_scenario == "coop") UpdateCoop(s, g);
             else if (_scenario == "reconnect") UpdateReconnect(s, g);
+            else if (_scenario == "rematch") UpdateRematch(s, g);
         }
 
         private void UpdateArchon(SessionState s, General g)
@@ -588,7 +594,7 @@ namespace CircleEmpiresMP.Plugin
             }
             else if (s.IsClient)
             {
-                if (_phase == 0 && _timer > 0.5f)
+                if (_phase == 0 && _timer > 1.8f)
                 {
                     _phase = 1;
                     _timer = 0f;
@@ -686,6 +692,86 @@ namespace CircleEmpiresMP.Plugin
                         + " snapshots=" + _mgr.ClientSync.ReceivedSnapshots
                         + " hiddenVisibleBugCount=" + hiddenVisibleBugCount);
                     MpLog.Info(ok ? "[VERIFY][CLIENT] PASS:RECONNECT" : "[VERIFY][CLIENT] FAIL:RECONNECT");
+                    _done = true;
+                }
+            }
+        }
+
+        private void UpdateRematch(SessionState s, General g)
+        {
+            if (s.IsHost)
+            {
+                if (_phase == 1 && _mgr.HostSync.LastSeq >= 12)
+                {
+                    _phase = 2;
+                    _timer = 0f;
+                    MpLog.Info("[VERIFY][HOST] REMATCH PhaseA ending Match 1 cleanly...");
+                    _mgr.SendMatchEndWinner(ProtocolConstants.HostPlayerId, s.GetPlayerDisplayName(4), "Porażka! Host wygrał.", "Zwycięstwo!");
+                    g.DeclareVictory();
+                }
+                else if (_phase == 2 && _timer > 1.2f)
+                {
+                    bool endedClean = s.MatchEnded && !s.IsInMatch && g.levelIsFinished == 1 && s.PeerConnected;
+                    _mgr.ReturnToMainMenu(keepRoomConnected: true, openLobby: true);
+                    bool menuClean = g.isInMainMenu == 1 && g.circles.Count == 0 && g.isPaused == 0 && s.PeerConnected;
+                    MpLog.Info("[VERIFY][HOST] REMATCH PhaseB endedClean=" + endedClean + " menuClean=" + menuClean + " circles=" + g.circles.Count);
+                    if (!endedClean || !menuClean)
+                    {
+                        MpLog.Info("[VERIFY][HOST] FAIL:REMATCH");
+                        _done = true;
+                        return;
+                    }
+                    _phase = 3;
+                    _timer = 0f;
+                }
+                else if (_phase == 3 && _timer > 1.5f)
+                {
+                    _phase = 4;
+                    _timer = 0f;
+                    MpLog.Info("[VERIFY][HOST] REMATCH PhaseC starting Match 2 in same room...");
+                    _mgr.HostStartMatch();
+                }
+                else if (_phase == 4 && s.IsInMatch && _mgr.HostSync.LastSeq >= 12)
+                {
+                    bool ok = s.IsInMatch && !s.MatchEnded && s.HandshakeClientsCount >= 1 && g.circles.Count == 9;
+                    MpLog.Info("[VERIFY][HOST] REMATCH PhaseD Match 2 running: circles=" + g.circles.Count + " seq=" + _mgr.HostSync.LastSeq);
+                    MpLog.Info(ok ? "[VERIFY][HOST] PASS:REMATCH" : "[VERIFY][HOST] FAIL:REMATCH");
+                    _done = true;
+                }
+            }
+            else if (s.IsClient)
+            {
+                if (_phase == 0 && s.MatchEnded && g.levelIsFinished == 1)
+                {
+                    _phase = 1;
+                    _timer = 0f;
+                    bool keptRoom = s.PeerConnected && !s.IsInMatch;
+                    _mgr.ReturnToMainMenu(keepRoomConnected: true, openLobby: true);
+                    bool menuClean = g.isInMainMenu == 1 && g.circles.Count == 0 && g.isPaused == 0 && s.PeerConnected;
+                    MpLog.Info("[VERIFY][CLIENT] REMATCH PhaseB keptRoom=" + keptRoom + " menuClean=" + menuClean + " circles=" + g.circles.Count);
+                    if (!keptRoom || !menuClean)
+                    {
+                        MpLog.Info("[VERIFY][CLIENT] FAIL:REMATCH");
+                        _done = true;
+                    }
+                }
+                else if (_phase == 1 && s.IsClientInMatch && _mgr.ClientSync.ReceivedSnapshots >= 12)
+                {
+                    int hiddenVisibleBugCount = 0;
+                    if (g.allThings != null)
+                    {
+                        for (int ti = 0; ti < g.allThings.Count; ti++)
+                        {
+                            Thing t = g.allThings[ti];
+                            if (t != null && t.hasBeenDestroyed == 0 && t.circle != null && t.circle.isVisible > 0 && t.visualGroup != null && !t.visualGroup.activeSelf)
+                            {
+                                hiddenVisibleBugCount++;
+                            }
+                        }
+                    }
+                    bool ok = s.IsClientInMatch && !s.MatchEnded && g.circles.Count == 9 && hiddenVisibleBugCount == 0;
+                    MpLog.Info("[VERIFY][CLIENT] REMATCH PhaseD Match 2 running: circles=" + g.circles.Count + " snaps=" + _mgr.ClientSync.ReceivedSnapshots + " hiddenVisibleBugCount=" + hiddenVisibleBugCount);
+                    MpLog.Info(ok ? "[VERIFY][CLIENT] PASS:REMATCH" : "[VERIFY][CLIENT] FAIL:REMATCH");
                     _done = true;
                 }
             }

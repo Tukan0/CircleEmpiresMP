@@ -696,4 +696,18 @@ namespace CircleEmpiresMP.Plugin.Patches
             return true;
         }
     }
+
+    // Prevent Steamworks InvalidOperationException spam on GOG / non-Steam builds when matches finish
+    [HarmonyPatch(typeof(SteamGameContent), "UnlockAchievement")]
+    public static class SteamUnlockAchievementGuardPatch
+    {
+        private static bool Prefix(SteamGameContent __instance)
+        {
+            if (__instance == null || __instance.general == null || __instance.general.steamEnabled <= 0)
+            {
+                return false;
+            }
+            return true;
+        }
+    }
 }

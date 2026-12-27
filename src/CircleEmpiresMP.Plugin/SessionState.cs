@@ -45,6 +45,8 @@ namespace CircleEmpiresMP.Plugin
         public bool IsInMatch;
         public bool ApplyingMatchStart;
         public bool MatchEnded;
+        public byte LastMatchResult; // 0 = defeat, 1 = victory
+        public string LastMatchEndMessage = "";
         public string StatusText = "Idle";
         public string DisconnectReason = "";
         public int PingMs;
@@ -333,6 +335,8 @@ namespace CircleEmpiresMP.Plugin
             IsInMatch = false;
             ApplyingMatchStart = false;
             MatchEnded = false;
+            LastMatchResult = 0;
+            LastMatchEndMessage = "";
             HostEliminated = false;
             ClientEliminated = false;
             PlayerEliminated = new bool[8];
@@ -340,12 +344,18 @@ namespace CircleEmpiresMP.Plugin
             PendingStartSnapshot = null;
             MatchPlayerRaceIds = new int[0];
             MatchRoster.Clear();
+            if (Lobby != null)
+            {
+                Lobby.MatchStarting = false;
+                Lobby.ClientReady = false;
+            }
             foreach (PeerSlotState p in Peers.Values)
             {
                 if (p != null)
                 {
                     p.Eliminated = false;
                     p.LastProcessedCmdSeq = 0;
+                    p.Ready = false;
                 }
             }
         }

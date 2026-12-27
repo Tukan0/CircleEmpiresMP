@@ -944,9 +944,17 @@ namespace CircleEmpiresMP.Plugin
             }
             else
             {
-                if (GUILayout.Button("Rozłącz z meczem", _dangerBtnStyle, GUILayout.Height(32)))
+                if (GUILayout.Button("Wyjdź do menu głównego", _dangerBtnStyle, GUILayout.Height(32)))
                 {
-                    _mgr.Disconnect("Rozłączono przez użytkownika");
+                    if (s.IsClient)
+                    {
+                        _mgr.Disconnect("Opuszczono mecz — możesz wrócić.", preserveReconnect: true);
+                        _mgr.CleanupWorldToMainMenu(openLobby: true);
+                    }
+                    else
+                    {
+                        _mgr.ReturnToMainMenu(keepRoomConnected: false, openLobby: true, disconnectReason: "Host zakończył mecz.");
+                    }
                 }
             }
             GUILayout.EndHorizontal();

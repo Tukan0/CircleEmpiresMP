@@ -11,6 +11,7 @@ namespace CircleEmpiresMP.Plugin
         private RectTransform _hudBlockerRt;
         private RectTransform _specBlockerRt;
         private RectTransform _tributeBlockerRt;
+        private RectTransform _postMatchBlockerRt;
 
         public static bool IsLobbyBlocking
         {
@@ -31,6 +32,7 @@ namespace CircleEmpiresMP.Plugin
             if (mgr.Hud.HasVisibleRect && mgr.Hud.LastHudRect.Contains(guiMouse)) return true;
             if (mgr.Hud.HasSpectatorRect && mgr.Hud.LastSpectatorRect.Contains(guiMouse)) return true;
             if (mgr.Hud.HasTributeRect && mgr.Hud.LastTributeRect.Contains(guiMouse)) return true;
+            if (mgr.Hud.HasPostMatchRect && mgr.Hud.LastPostMatchRect.Contains(guiMouse)) return true;
             return false;
         }
 
@@ -101,6 +103,18 @@ namespace CircleEmpiresMP.Plugin
             tribImg.color = new Color(0f, 0f, 0f, 0f);
             tribImg.raycastTarget = true;
             tribGo.SetActive(false);
+
+            // 5. Invisible raycast blocker synced to the Post-Match action bar
+            GameObject pmGo = new GameObject("PostMatchBlocker");
+            pmGo.transform.SetParent(_canvasGo.transform, false);
+            _postMatchBlockerRt = pmGo.AddComponent<RectTransform>();
+            _postMatchBlockerRt.anchorMin = Vector2.zero;
+            _postMatchBlockerRt.anchorMax = Vector2.zero;
+            _postMatchBlockerRt.pivot = Vector2.zero;
+            Image pmImg = pmGo.AddComponent<Image>();
+            pmImg.color = new Color(0f, 0f, 0f, 0f);
+            pmImg.raycastTarget = true;
+            pmGo.SetActive(false);
         }
 
         public void SyncState()
@@ -150,6 +164,19 @@ namespace CircleEmpiresMP.Plugin
                 if (showTrib)
                 {
                     SyncRect(_tributeBlockerRt, _mgr.Hud.LastTributeRect);
+                }
+            }
+
+            if (_postMatchBlockerRt != null)
+            {
+                bool showPm = !lobbyOpen && _mgr.Hud != null && _mgr.Hud.HasPostMatchRect;
+                if (_postMatchBlockerRt.gameObject.activeSelf != showPm)
+                {
+                    _postMatchBlockerRt.gameObject.SetActive(showPm);
+                }
+                if (showPm)
+                {
+                    SyncRect(_postMatchBlockerRt, _mgr.Hud.LastPostMatchRect);
                 }
             }
         }

@@ -247,6 +247,15 @@ namespace CircleEmpiresMP.Plugin
         public void Disconnect(string reason, bool preserveReconnect = false)
         {
             bool keepReconnect = preserveReconnect && Session.IsClient && !string.IsNullOrEmpty(Session.LastConnectedIp);
+            if (Session.IsHost && Session.IsInMatch && Transport != null && Session.HandshakeClientsCount > 0)
+            {
+                try
+                {
+                    Transport.Broadcast(PacketType.Notice, new NoticePacket { Message = "[HOST_LEFT]Host zakończył mecz." }.ToBytes());
+                    System.Threading.Thread.Sleep(40);
+                }
+                catch { }
+            }
             if (Discovery != null) Discovery.Stop();
             Transport.Stop();
             Session.Role = MpRole.None;
@@ -258,15 +267,123 @@ namespace CircleEmpiresMP.Plugin
             Session.StatusText = "Idle";
             Session.DisconnectReason = reason ?? "";
             Session.LobbyChat.Clear();
-            if (Session.IsInMatch)
+            if (Session.IsInMatch || Session.MatchEnded)
             {
-                MpLog.Warn("Disconnected during match: " + reason);
+                MpLog.Warn("Disconnected from match: " + reason);
                 Session.ResetMatchState();
                 HostSync.Reset();
                 ClientSync.Reset();
                 CmdHandler.Reset();
                 Stats.Reset();
             }
+        }
+
+        public void FinishMatchToPostGame(byte result, string message)
+        {
+            Session.MatchEnded = true;
+            Session.IsInMatch = false;
+            Session.LastMatchResult = result;
+            Session.LastMatchEndMessage = message ?? "";
+            Session.CanReconnect = false;
+            Session.Lobby.MatchStarting = false;
+            Session.Lobby.ClientReady = false;
+            Session.MatchRoster.Clear();
+            foreach (PeerSlotState p in Session.Peers.Values)
+            {
+                if (p != null) p.Ready = false;
+            }
+            HostSync.Reset();
+            ClientSync.Reset();
+            CmdHandler.Reset();
+            if (Session.IsHost)
+            {
+                Session.RebuildLobbyPlayersList();
+                UpdateHostStatusText();
+                BroadcastLobbyState();
+            }
+            else
+            {
+                Session.StatusText = "Match finished (in lobby)";
+            }
+        }
+
+        public void ReturnToMainMenu(bool keepRoomConnected, bool openLobby, string disconnectReason = "")
+        {
+            if (!keepRoomConnected)
+            {
+                Disconnect(disconnectReason, preserveReconnect: false);
+            }
+            else
+            {
+                Session.ResetMatchState();
+                HostSync.Reset();
+                ClientSync.Reset();
+                CmdHandler.Reset();
+                Stats.Reset();
+                Registry.Clear();
+                if (Session.IsHost)
+                {
+                    Session.RebuildLobbyPlayersList();
+                    UpdateHostStatusText();
+                    BroadcastLobbyState();
+                }
+                else if (Session.IsClient && Session.HandshakeComplete)
+                {
+                    SendClientLobbyUpdate();
+                }
+            }
+            CleanupWorldToMainMenu(openLobby);
+        }
+
+        public void CleanupWorldToMainMenu(bool openLobby)
+        {
+            General g = GeneralRef;
+            if (g != null)
+            {
+                g.isPaused = 0;
+                g.levelIsFinished = 0;
+                g.certainVictoryDelay = -999;
+                g.isInMainMenu = 1;
+                try
+                {
+                    using (NetSyncGuard.Enter())
+                    {
+                        g.CleanLastGameStuff();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MpLog.Warn("[MENU] CleanLastGameStuff warning: " + ex.Message);
+                }
+
+                ManageUI ui = g.manageUI;
+                if (ui != null)
+                {
+                    GameObject[] toHide = {
+                        ui.inGameMenu, ui.statsMenu, ui.treasureMenu, ui.unlockedMenu,
+                        ui.newGameRacesMenu, ui.newGameGameModeMenu, ui.newGameMonsterHuntMenu,
+                        ui.newGameFullConquestMenu, ui.newGameSkirmishMenu, ui.settingsMenu,
+                        ui.creditsMenu, ui.saveGameMenu, ui.overWriteMenu, ui.menuBackDarken
+                    };
+                    for (int i = 0; i < toHide.Length; i++)
+                    {
+                        if (toHide[i] != null) toHide[i].SetActive(false);
+                    }
+                    if (ui.menuBackImage != null) ui.menuBackImage.SetActive(true);
+                    ui.SetStartMenuAndLogoActive(true);
+                    if (ui.buildNumberGroup != null) ui.buildNumberGroup.SetActive(true);
+                }
+
+                if (g.manageSound != null)
+                {
+                    g.manageSound.StopInGameMusic();
+                    g.manageSound.PlayMainThemeIfNotPlaying();
+                }
+            }
+
+            if (LobbyUi != null) LobbyUi.SetVisible(openLobby);
+            if (InputBlocker != null) InputBlocker.SyncState();
+            MpLog.Info("[MENU] Returned cleanly to Main Menu (lobbyOpen=" + openLobby + ", connected=" + Session.PeerConnected + ").");
         }
 
         public void RequestSendResources(int targetPlayerId, int resId, int amount)
@@ -416,15 +533,14 @@ namespace CircleEmpiresMP.Plugin
         public void SendMatchEndAll(byte result, string message)
         {
             if (!Session.IsHostInMatch || Session.MatchEnded) return;
-            Session.MatchEnded = true;
             MpLog.Info("[HOST] MatchEndAll result=" + result + " msg=" + message);
             Transport.Broadcast(PacketType.MatchEnd, new MatchEndPacket { Result = result, Message = message }.ToBytes());
+            FinishMatchToPostGame(result, message);
         }
 
         public void SendMatchEndWinner(int winnerPlayerId, string winnerName, string loserMessage, string winnerMessage)
         {
             if (!Session.IsHostInMatch || Session.MatchEnded) return;
-            Session.MatchEnded = true;
             MpLog.Info("[HOST] MatchEndWinner winner=P" + winnerPlayerId + " (" + winnerName + ")");
             List<PeerSlotState> clients = Session.GetHandshakePeersSorted();
             for (int i = 0; i < clients.Count; i++)
@@ -437,6 +553,8 @@ namespace CircleEmpiresMP.Plugin
                     Message = isWinner ? winnerMessage : loserMessage
                 }.ToBytes());
             }
+            bool hostWon = winnerPlayerId == ProtocolConstants.HostPlayerId;
+            FinishMatchToPostGame((byte)(hostWon ? 1 : 0), hostWon ? winnerMessage : loserMessage);
         }
 
         public void SendPeerSpectator(int playerId, string message)
@@ -681,6 +799,11 @@ namespace CircleEmpiresMP.Plugin
                 g.playerScriptRnd = new RandomMT(snap.Seed);
                 int localRace = (snap.PlayerRaceIds != null && snap.ClientPlayerId < snap.PlayerRaceIds.Length) ? snap.PlayerRaceIds[snap.ClientPlayerId] : 1;
                 if (localRace > 0 && localRace < g.manageContent.races.Count) g.selectedRace = g.manageContent.races[localRace];
+                if (g.selectedRace == null && g.manageContent.races.Count > 1) g.selectedRace = g.manageContent.races[1];
+                if (g.gameMode != null && g.gameMode.id == 0 && g.selectedMonsterHuntType == null && g.manageContent.monsterHuntTypes != null && g.manageContent.monsterHuntTypes.Count > 0)
+                {
+                    g.selectedMonsterHuntType = g.manageContent.monsterHuntTypes[0];
+                }
                 g.noMoreIntro = 1;
                 g.isInMainMenu = 0;
                 g.gameStepsPerLockstep = 1;
@@ -1039,8 +1162,8 @@ namespace CircleEmpiresMP.Plugin
                             }
                             else
                             {
-                                Session.MatchEnded = true;
                                 MpLog.Info("[CLIENT] MatchEnd received: result=" + end.Result + " msg=" + end.Message);
+                                FinishMatchToPostGame(end.Result, end.Message);
                                 if (g != null)
                                 {
                                     using (NetSyncGuard.Enter())
@@ -1100,6 +1223,14 @@ namespace CircleEmpiresMP.Plugin
                             string tMsg = n.Message.Substring(9);
                             MpLog.Info("[TRIBUTE] " + tMsg);
                             if (Hud != null) Hud.ShowToast(tMsg);
+                        }
+                        else if (n.Message != null && n.Message.StartsWith("[HOST_LEFT]"))
+                        {
+                            string leftMsg = n.Message.Substring(11);
+                            MpLog.Info("[HOST_LEFT] " + leftMsg);
+                            Session.CanReconnect = false;
+                            Session.DisconnectReason = leftMsg;
+                            if (Hud != null) Hud.ShowToast(leftMsg);
                         }
                         else
                         {

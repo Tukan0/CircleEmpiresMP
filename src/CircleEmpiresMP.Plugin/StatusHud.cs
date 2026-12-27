@@ -23,6 +23,8 @@ namespace CircleEmpiresMP.Plugin
         public Rect LastSpectatorRect { get; private set; }
         public bool HasTributeRect { get; private set; }
         public Rect LastTributeRect { get; private set; }
+        public bool HasPostMatchRect { get; private set; }
+        public Rect LastPostMatchRect { get; private set; }
 
         public StatusHud(MultiplayerManager mgr)
         {
@@ -41,6 +43,7 @@ namespace CircleEmpiresMP.Plugin
             HasVisibleRect = false;
             HasSpectatorRect = false;
             HasTributeRect = false;
+            HasPostMatchRect = false;
 
             if (_toastTimer > 0f)
             {
@@ -49,7 +52,42 @@ namespace CircleEmpiresMP.Plugin
             }
 
             SessionState s = _mgr.Session;
-            if (!s.IsInMatch && string.IsNullOrEmpty(s.DisconnectReason) && string.IsNullOrEmpty(_toastMsg)) return;
+            General gTop = _mgr.GeneralRef;
+            bool lobbyOpen = _mgr.LobbyUi != null && _mgr.LobbyUi.IsVisible;
+            if (s.MatchEnded && gTop != null && gTop.levelIsFinished != 0 && !lobbyOpen)
+            {
+                Rect pmRect = new Rect(Screen.width * 0.5f - 230f, 12f, 460f, 82f);
+                HasPostMatchRect = true;
+                LastPostMatchRect = pmRect;
+                GUI.Box(pmRect, "");
+                GUILayout.BeginArea(new Rect(pmRect.x + 10, pmRect.y + 8, pmRect.width - 20, pmRect.height - 16));
+                bool won = s.LastMatchResult == 1;
+                GUI.color = won ? new Color(0.55f, 1f, 0.55f) : new Color(1f, 0.55f, 0.55f);
+                GUILayout.Label(won ? "ZWYCIĘSTWO!" : "PORAŻKA", new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, fontSize = 14 });
+                GUI.color = Color.white;
+                if (!string.IsNullOrEmpty(s.LastMatchEndMessage))
+                {
+                    GUILayout.Label(s.LastMatchEndMessage, new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 11 });
+                }
+                GUILayout.BeginHorizontal();
+                if (s.Role != MpRole.None && s.PeerConnected)
+                {
+                    GUI.backgroundColor = new Color(0.25f, 0.72f, 0.35f);
+                    if (GUILayout.Button("Wróć do Lobby MP (Rewanż)", GUILayout.Height(26)))
+                    {
+                        _mgr.ReturnToMainMenu(keepRoomConnected: true, openLobby: true);
+                    }
+                    GUI.backgroundColor = Color.white;
+                }
+                if (GUILayout.Button("Menu główne", GUILayout.Height(26)))
+                {
+                    _mgr.ReturnToMainMenu(keepRoomConnected: false, openLobby: false);
+                }
+                GUILayout.EndHorizontal();
+                GUILayout.EndArea();
+            }
+
+            if (!s.IsInMatch && !s.MatchEnded && string.IsNullOrEmpty(s.DisconnectReason) && string.IsNullOrEmpty(_toastMsg)) return;
 
             if (s.IsInMatch && s.IsLocalSpectator)
             {
@@ -70,7 +108,7 @@ namespace CircleEmpiresMP.Plugin
 
             if (!string.IsNullOrEmpty(_toastMsg))
             {
-                float ty = (HasSpectatorRect ? 62f : 12f);
+                float ty = HasPostMatchRect ? 100f : (HasSpectatorRect ? 62f : 12f);
                 Rect toastRect = new Rect(Screen.width * 0.5f - 190f, ty, 380f, 28f);
                 GUI.Box(toastRect, "");
                 GUI.color = new Color(0.65f, 1f, 0.65f);
@@ -78,14 +116,15 @@ namespace CircleEmpiresMP.Plugin
                 GUI.color = Color.white;
             }
 
-            if (!s.IsInMatch && string.IsNullOrEmpty(s.DisconnectReason)) return;
+            if (!s.IsInMatch && !s.MatchEnded && string.IsNullOrEmpty(s.DisconnectReason)) return;
 
             int totalHumans = s.IsHost ? (1 + s.HandshakeClientsCount) : s.HumanPlayersCount;
             bool canSendResources = s.IsInMatch && s.CurrentMode != MpMode.ArchonCoop && !s.IsLocalSpectator && totalHumans >= 2;
             bool showReconnect = !s.PeerConnected && s.CanReconnect && !string.IsNullOrEmpty(s.LastConnectedIp);
+            bool showMenuEscape = !s.PeerConnected && (s.IsInMatch || (!string.IsNullOrEmpty(s.DisconnectReason) && gTop != null && gTop.isInMainMenu == 0));
 
             float width = _collapsed ? 175f : 315f;
-            float extraH = (string.IsNullOrEmpty(s.DisconnectReason) ? 0f : 20f) + (showReconnect ? 28f : 0f);
+            float extraH = (string.IsNullOrEmpty(s.DisconnectReason) ? 0f : 20f) + ((showReconnect || showMenuEscape) ? 28f : 0f);
             float height = _collapsed ? 26f : (108f + extraH);
             Rect rect = new Rect(Screen.width - width - 10f, 10f, width, height);
             HasVisibleRect = true;
@@ -162,14 +201,26 @@ namespace CircleEmpiresMP.Plugin
                     GUI.color = Color.white;
                 }
 
-                if (showReconnect)
+                if (showReconnect || showMenuEscape)
                 {
-                    GUI.backgroundColor = new Color(0.25f, 0.78f, 0.35f);
-                    if (GUILayout.Button("Wróć do gry (" + s.LastConnectedIp + ")", GUILayout.Height(24)))
+                    GUILayout.BeginHorizontal();
+                    if (showReconnect)
                     {
-                        _mgr.ReconnectClient();
+                        GUI.backgroundColor = new Color(0.25f, 0.78f, 0.35f);
+                        if (GUILayout.Button("Wróć do gry", GUILayout.Height(24)))
+                        {
+                            _mgr.ReconnectClient();
+                        }
+                        GUI.backgroundColor = Color.white;
                     }
-                    GUI.backgroundColor = Color.white;
+                    if (showMenuEscape)
+                    {
+                        if (GUILayout.Button("Menu główne", GUILayout.Height(24)))
+                        {
+                            _mgr.ReturnToMainMenu(keepRoomConnected: false, openLobby: true);
+                        }
+                    }
+                    GUILayout.EndHorizontal();
                 }
             }
 

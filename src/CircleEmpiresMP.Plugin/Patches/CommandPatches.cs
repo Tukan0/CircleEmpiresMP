@@ -251,7 +251,14 @@ namespace CircleEmpiresMP.Plugin.Patches
         private static bool Prefix(ManageUI __instance)
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
-            if (mgr == null || !mgr.Session.IsMultiplayerMatch || __instance == null) return true;
+            if (mgr == null || __instance == null) return true;
+            General g = mgr.GeneralRef;
+            // After CleanLastGameStuff() returns to Main Menu, circles/players are empty — skip in-game ManageUI.Update to prevent ArgumentOutOfRangeException spam!
+            if (g != null && (g.isInMainMenu > 0 || g.circles == null || g.circles.Count == 0 || g.locallyControlledPlayer == null))
+            {
+                return false;
+            }
+            if (!mgr.Session.IsMultiplayerMatch) return true;
             if (__instance.inGameMenu != null && __instance.inGameMenu.activeSelf
                 && (__instance.statsMenu == null || !__instance.statsMenu.activeSelf)
                 && Input.GetKeyDown(KeyCode.Escape))
@@ -271,17 +278,116 @@ namespace CircleEmpiresMP.Plugin.Patches
         private static bool Prefix()
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
-            if (mgr == null || !mgr.Session.IsMultiplayerMatch) return true;
+            if (mgr == null || mgr.Session.Role == MpRole.None) return true;
+
             if (mgr.Session.IsClient)
             {
-                // Disconnect locally without ending Host's or other players' game, preserving reconnect info.
-                mgr.Disconnect("Opuszczono mecz — możesz wrócić przez Lobby [F8].", preserveReconnect: true);
+                if (mgr.Session.IsInMatch)
+                {
+                    // Disconnect locally without ending Host's or other players' game, preserving reconnect info.
+                    mgr.Disconnect("Opuszczono mecz — możesz wrócić przez Lobby [F8].", preserveReconnect: true);
+                    mgr.CleanupWorldToMainMenu(openLobby: true);
+                }
+                else
+                {
+                    mgr.ReturnToMainMenu(keepRoomConnected: mgr.Session.PeerConnected, openLobby: true);
+                }
+                return false;
             }
-            else if (mgr.Session.IsHost)
+            if (mgr.Session.IsHost)
             {
-                mgr.Disconnect("Host opuścił mecz.");
+                if (mgr.Session.IsInMatch)
+                {
+                    mgr.ReturnToMainMenu(keepRoomConnected: false, openLobby: true, disconnectReason: "Host zakończył mecz.");
+                }
+                else
+                {
+                    mgr.ReturnToMainMenu(keepRoomConnected: mgr.Session.PeerConnected, openLobby: true);
+                }
+                return false;
             }
             return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(MainMenuButtons), "RestartLevel")]
+    public static class MainMenuButtonsRestartLevelPatch
+    {
+        private static bool Prefix()
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || (mgr.Session.Role == MpRole.None && !mgr.Session.MatchEnded)) return true;
+
+            bool keepRoom = mgr.Session.Role != MpRole.None && mgr.Session.PeerConnected;
+            mgr.ReturnToMainMenu(keepRoomConnected: keepRoom, openLobby: true);
+            if (mgr.Hud != null) mgr.Hud.ShowToast("Wrócono do lobby — kliknij ROZPOCZNIJ MECZ, aby zagrać ponownie.");
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(MainMenuButtons), "ExitStatsOption")]
+    public static class MainMenuButtonsExitStatsOptionPatch
+    {
+        private static bool Prefix()
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || (mgr.Session.Role == MpRole.None && !mgr.Session.MatchEnded)) return true;
+
+            bool keepRoom = mgr.Session.Role != MpRole.None && mgr.Session.PeerConnected;
+            mgr.ReturnToMainMenu(keepRoomConnected: keepRoom, openLobby: true);
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(MainMenuButtons), "TreasuryContinueOption")]
+    public static class MainMenuButtonsTreasuryContinuePatch
+    {
+        private static bool Prefix()
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || (mgr.Session.Role == MpRole.None && !mgr.Session.MatchEnded)) return true;
+
+            bool keepRoom = mgr.Session.Role != MpRole.None && mgr.Session.PeerConnected;
+            mgr.ReturnToMainMenu(keepRoomConnected: keepRoom, openLobby: true);
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(MainMenuButtons), "NewGameGameModeFromLevelFinishedScreen")]
+    public static class MainMenuButtonsNewGameFromFinishPatch
+    {
+        private static bool Prefix()
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null || (mgr.Session.Role == MpRole.None && !mgr.Session.MatchEnded)) return true;
+
+            bool keepRoom = mgr.Session.Role != MpRole.None && mgr.Session.PeerConnected;
+            mgr.ReturnToMainMenu(keepRoomConnected: keepRoom, openLobby: true);
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(MainMenuButtons), "BackToMainMenuStart")]
+    public static class MainMenuButtonsBackToMainMenuStartPatch
+    {
+        private static void Postfix()
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr == null) return;
+            General g = mgr.GeneralRef;
+            if (g != null && !mgr.Session.IsInMatch)
+            {
+                g.isPaused = 0;
+                g.levelIsFinished = 0;
+                if (g.circles != null && g.circles.Count > 0)
+                {
+                    using (NetSyncGuard.Enter())
+                    {
+                        g.CleanLastGameStuff();
+                    }
+                }
+            }
+            mgr.Session.MatchEnded = false;
         }
     }
 }
