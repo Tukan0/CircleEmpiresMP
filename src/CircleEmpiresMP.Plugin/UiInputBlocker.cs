@@ -122,10 +122,12 @@ namespace CircleEmpiresMP.Plugin
             if (_mgr == null) return;
             EnsureCanvas();
 
+            // Native uGUI Lobby handles its own raycast-blocking backdrop on sortingOrder=100;
+            // keep this legacy IMGUI blocker inactive so it never eats clicks meant for the native Lobby.
             bool lobbyOpen = _mgr.LobbyUi != null && _mgr.LobbyUi.IsVisible;
-            if (_lobbyBackdropGo != null && _lobbyBackdropGo.activeSelf != lobbyOpen)
+            if (_lobbyBackdropGo != null && _lobbyBackdropGo.activeSelf)
             {
-                _lobbyBackdropGo.SetActive(lobbyOpen);
+                _lobbyBackdropGo.SetActive(false);
             }
 
             if (_hudBlockerRt != null)

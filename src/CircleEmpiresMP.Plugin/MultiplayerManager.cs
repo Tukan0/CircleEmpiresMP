@@ -340,7 +340,7 @@ namespace CircleEmpiresMP.Plugin
             General g = GeneralRef;
             if (g != null)
             {
-                g.isPaused = 0;
+                g.isPaused = 1; // Vanilla Main Menu must stay paused so General.CustomUpdate does not run on an empty world
                 g.levelIsFinished = 0;
                 g.certainVictoryDelay = -999;
                 g.isInMainMenu = 1;
@@ -369,9 +369,13 @@ namespace CircleEmpiresMP.Plugin
                     {
                         if (toHide[i] != null) toHide[i].SetActive(false);
                     }
+                    if (ui.introMenu != null) ui.introMenu.SetActive(false);
                     if (ui.menuBackImage != null) ui.menuBackImage.SetActive(true);
-                    ui.SetStartMenuAndLogoActive(true);
-                    if (ui.buildNumberGroup != null) ui.buildNumberGroup.SetActive(true);
+                    if (!openLobby)
+                    {
+                        ui.SetStartMenuAndLogoActive(true);
+                        if (ui.buildNumberGroup != null) ui.buildNumberGroup.SetActive(true);
+                    }
                 }
 
                 if (g.manageSound != null)
@@ -381,7 +385,11 @@ namespace CircleEmpiresMP.Plugin
                 }
             }
 
-            if (LobbyUi != null) LobbyUi.SetVisible(openLobby);
+            if (LobbyUi != null)
+            {
+                if (openLobby) LobbyUi.OpenFromMainMenu();
+                else LobbyUi.SetVisible(false, restoreStartMenu: false);
+            }
             if (InputBlocker != null) InputBlocker.SyncState();
             MpLog.Info("[MENU] Returned cleanly to Main Menu (lobbyOpen=" + openLobby + ", connected=" + Session.PeerConnected + ").");
         }
@@ -686,7 +694,8 @@ namespace CircleEmpiresMP.Plugin
             {
                 g.isNetworkGame = 0; // Bypass broken UNet lockstep!
                 g.gameMode = g.manageContent.gameModes[Mathf.Clamp(lobby.GameModeId, 0, g.manageContent.gameModes.Count - 1)];
-                g.mapSize = lobby.MapSize;
+                int maxSzHost = g.maxMapSize > 0 ? g.maxMapSize : 18;
+                g.mapSize = Mathf.Clamp(lobby.MapSize, 2, maxSzHost);
                 g.difficulty = lobby.Difficulty;
                 g.activePlayersNr = activePlayers;
                 g.RefreshPlayersNr();
@@ -704,11 +713,19 @@ namespace CircleEmpiresMP.Plugin
                 g.selectedRace = g.manageContent.races[raceIds[ProtocolConstants.HostPlayerId]];
                 g.noMoreIntro = 1;
                 g.isInMainMenu = 0;
+                if (g.manageUI != null && g.manageUI.introMenu != null) g.manageUI.introMenu.SetActive(false);
                 g.gameStepsPerLockstep = 1;
 
                 using (NetSyncGuard.Enter())
                 {
                     g.StartGame(0);
+                }
+
+                if (g.manageUI != null && g.manageUI.cameraMoves != null)
+                {
+                    float desiredMaxCam = Mathf.Max(70f, g.mapSize * 12f);
+                    g.manageUI.cameraMoves.cameraDistanceMax = desiredMaxCam;
+                    g.manageUI.cameraMoves.cameraDistanceMaxWherePeopleNoticeAttacks = desiredMaxCam * 0.5f;
                 }
 
                 Session.ApplyingMatchStart = false;
@@ -786,7 +803,8 @@ namespace CircleEmpiresMP.Plugin
             {
                 g.isNetworkGame = 0; // Bypass broken UNet lockstep!
                 g.gameMode = g.manageContent.gameModes[Mathf.Clamp(snap.GameModeId, 0, g.manageContent.gameModes.Count - 1)];
-                g.mapSize = snap.MapSize;
+                int maxSzClient = g.maxMapSize > 0 ? g.maxMapSize : 18;
+                g.mapSize = Mathf.Clamp(snap.MapSize, 2, maxSzClient);
                 g.difficulty = snap.Difficulty;
                 g.activePlayersNr = snap.ActivePlayersNr;
                 g.RefreshPlayersNr();
@@ -806,11 +824,19 @@ namespace CircleEmpiresMP.Plugin
                 }
                 g.noMoreIntro = 1;
                 g.isInMainMenu = 0;
+                if (g.manageUI != null && g.manageUI.introMenu != null) g.manageUI.introMenu.SetActive(false);
                 g.gameStepsPerLockstep = 1;
 
                 using (NetSyncGuard.Enter())
                 {
                     g.StartGame(0);
+                }
+
+                if (g.manageUI != null && g.manageUI.cameraMoves != null)
+                {
+                    float desiredMaxCam = Mathf.Max(70f, g.mapSize * 12f);
+                    g.manageUI.cameraMoves.cameraDistanceMax = desiredMaxCam;
+                    g.manageUI.cameraMoves.cameraDistanceMaxWherePeopleNoticeAttacks = desiredMaxCam * 0.5f;
                 }
 
                 Session.ApplyingMatchStart = false;

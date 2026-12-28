@@ -392,11 +392,25 @@ namespace CircleEmpiresMP.Plugin
                     Player p6 = g.players[6];
                     bool distinctStarts = p4.startCircle != p5.startCircle && p4.startCircle != p6.startCircle && p5.startCircle != p6.startCircle;
                     bool blockerReady = _mgr.InputBlocker != null;
-                    bool ok = distinctStarts && _mgr.CmdHandler.ExecutedCommands >= 2 && s.HandshakeClientsCount == 2 && blockerReady;
+                    bool startMenuInjected = StartMenuInjector.IsInjected;
+                    bool startMenuLayoutValid = StartMenuInjector.LayoutValid;
+                    bool nativeUiReady = false;
+                    int builtRaceTiles = 0;
+                    if (_mgr.LobbyUi != null)
+                    {
+                        _mgr.LobbyUi.EnsureNativeUi();
+                        nativeUiReady = _mgr.LobbyUi.IsNativeUiReady;
+                        builtRaceTiles = _mgr.LobbyUi.BuiltRaceTileCount;
+                    }
+                    bool ok = distinctStarts && _mgr.CmdHandler.ExecutedCommands >= 2 && s.HandshakeClientsCount == 2 && blockerReady && startMenuInjected && startMenuLayoutValid && nativeUiReady && builtRaceTiles >= 12;
                     MpLog.Info("[VERIFY][HOST] PVP3 PhaseB clients=" + s.HandshakeClientsCount
                         + " executedCmds=" + _mgr.CmdHandler.ExecutedCommands
                         + " snapshotsSent=" + _mgr.HostSync.LastSeq
-                        + " blockerReady=" + blockerReady);
+                        + " blockerReady=" + blockerReady
+                        + " startMenuInjected=" + startMenuInjected
+                        + " startMenuLayoutValid=" + startMenuLayoutValid
+                        + " nativeUiReady=" + nativeUiReady
+                        + " builtRaceTiles=" + builtRaceTiles);
                     MpLog.Info(ok ? "[VERIFY][HOST] PASS:PVP3" : "[VERIFY][HOST] FAIL:PVP3");
                     _done = true;
                 }
@@ -713,7 +727,7 @@ namespace CircleEmpiresMP.Plugin
                 {
                     bool endedClean = s.MatchEnded && !s.IsInMatch && g.levelIsFinished == 1 && s.PeerConnected;
                     _mgr.ReturnToMainMenu(keepRoomConnected: true, openLobby: true);
-                    bool menuClean = g.isInMainMenu == 1 && g.circles.Count == 0 && g.isPaused == 0 && s.PeerConnected;
+                    bool menuClean = g.isInMainMenu == 1 && g.circles.Count == 0 && g.isPaused == 1 && s.PeerConnected;
                     MpLog.Info("[VERIFY][HOST] REMATCH PhaseB endedClean=" + endedClean + " menuClean=" + menuClean + " circles=" + g.circles.Count);
                     if (!endedClean || !menuClean)
                     {
@@ -747,7 +761,7 @@ namespace CircleEmpiresMP.Plugin
                     _timer = 0f;
                     bool keptRoom = s.PeerConnected && !s.IsInMatch;
                     _mgr.ReturnToMainMenu(keepRoomConnected: true, openLobby: true);
-                    bool menuClean = g.isInMainMenu == 1 && g.circles.Count == 0 && g.isPaused == 0 && s.PeerConnected;
+                    bool menuClean = g.isInMainMenu == 1 && g.circles.Count == 0 && g.isPaused == 1 && s.PeerConnected;
                     MpLog.Info("[VERIFY][CLIENT] REMATCH PhaseB keptRoom=" + keptRoom + " menuClean=" + menuClean + " circles=" + g.circles.Count);
                     if (!keptRoom || !menuClean)
                     {

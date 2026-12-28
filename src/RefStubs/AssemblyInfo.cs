@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using UnityEngine;
+using UnityEngine.Events;
 
 [assembly: AssemblyVersion("0.0.0.0")]
 [assembly: TypeForwardedTo(typeof(MonoBehaviour))]
@@ -9,6 +10,8 @@ using UnityEngine;
 [assembly: TypeForwardedTo(typeof(GameObject))]
 [assembly: TypeForwardedTo(typeof(Object))]
 [assembly: TypeForwardedTo(typeof(Transform))]
+[assembly: TypeForwardedTo(typeof(RectTransform))]
+[assembly: TypeForwardedTo(typeof(RectOffset))]
 [assembly: TypeForwardedTo(typeof(Vector2))]
 [assembly: TypeForwardedTo(typeof(Vector3))]
 [assembly: TypeForwardedTo(typeof(Color))]
@@ -25,3 +28,12 @@ using UnityEngine;
 [assembly: TypeForwardedTo(typeof(Mathf))]
 [assembly: TypeForwardedTo(typeof(UnityEngine.Random))]
 [assembly: TypeForwardedTo(typeof(Input))]
+[assembly: TypeForwardedTo(typeof(Font))]
+[assembly: TypeForwardedTo(typeof(FontStyle))]
+[assembly: TypeForwardedTo(typeof(TextAnchor))]
+[assembly: TypeForwardedTo(typeof(HorizontalWrapMode))]
+[assembly: TypeForwardedTo(typeof(VerticalWrapMode))]
+[assembly: TypeForwardedTo(typeof(UnityEvent))]
+[assembly: TypeForwardedTo(typeof(UnityEvent<>))]
+[assembly: TypeForwardedTo(typeof(UnityAction))]
+[assembly: TypeForwardedTo(typeof(UnityAction<>))]

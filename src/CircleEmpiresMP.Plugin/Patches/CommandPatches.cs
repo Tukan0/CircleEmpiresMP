@@ -374,10 +374,15 @@ namespace CircleEmpiresMP.Plugin.Patches
         {
             MultiplayerManager mgr = MultiplayerManager.Instance;
             if (mgr == null) return;
-            General g = mgr.GeneralRef;
-            if (g != null && !mgr.Session.IsInMatch)
+            if (mgr.Session.IsInMatch || mgr.Session.MatchEnded) return;
+            if (mgr.LobbyUi != null && mgr.LobbyUi.IsVisible)
             {
-                g.isPaused = 0;
+                mgr.LobbyUi.SetVisible(false, restoreStartMenu: false);
+            }
+            General g = mgr.GeneralRef;
+            if (g != null)
+            {
+                g.isPaused = 1; // Vanilla Main Menu state MUST stay paused so General.CustomUpdate does not run on empty world!
                 g.levelIsFinished = 0;
                 if (g.circles != null && g.circles.Count > 0)
                 {
@@ -387,7 +392,71 @@ namespace CircleEmpiresMP.Plugin.Patches
                     }
                 }
             }
-            mgr.Session.MatchEnded = false;
+        }
+    }
+
+    [HarmonyPatch(typeof(ManageUI), "SetStartMenuAndLogoActive")]
+    public static class ManageUiSetStartMenuAndLogoActivePatch
+    {
+        private static void Postfix(ManageUI __instance, bool state)
+        {
+            if (__instance == null) return;
+            if (state)
+            {
+                StartMenuInjector.EnsureMultiplayerButton(__instance);
+            }
+            // Hide the unused vanilla MultiPlayerButton that lives outside StartMenu
+            if (__instance.multiPlayerButton != null && !StartMenuInjector.IsInjected)
+            {
+                __instance.multiPlayerButton.SetActive(false);
+            }
+            else if (__instance.multiPlayerButton != null && __instance.startMenu != null && !__instance.multiPlayerButton.transform.IsChildOf(__instance.startMenu.transform))
+            {
+                __instance.multiPlayerButton.SetActive(false);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MainMenuButtons), "NewGameGameModeMultiplayer")]
+    public static class MainMenuButtonsNewGameGameModeMultiplayerPatch
+    {
+        private static bool Prefix()
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr != null && mgr.LobbyUi != null)
+            {
+                mgr.LobbyUi.OpenFromMainMenu();
+                return false;
+            }
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(ManageUI), "HideAllMenus")]
+    public static class ManageUiHideAllMenusPatch
+    {
+        private static void Postfix()
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            if (mgr != null && mgr.LobbyUi != null && mgr.LobbyUi.IsVisible)
+            {
+                mgr.LobbyUi.SetVisible(false, restoreStartMenu: false);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(General), "MapSizeNameFromMultiplier")]
+    public static class GeneralMapSizeNamePatch
+    {
+        private static void Postfix(int m, ref string __result)
+        {
+            if (__result == "Not known" && m > 0)
+            {
+                if (m == 9) __result = "XXL";
+                else if (m == 12) __result = "Huge";
+                else if (m == 15) __result = "Epic";
+                else __result = m + "x" + m;
+            }
         }
     }
 }

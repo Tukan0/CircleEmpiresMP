@@ -52,7 +52,7 @@ namespace CircleEmpiresMP.Plugin
                         if (next != null) { int r; if (int.TryParse(next, out r) && r >= 1) cfg.RaceId = r; i++; }
                         break;
                     case "-mp-mapsize":
-                        if (next != null) { int s; if (int.TryParse(next, out s) && s >= 2 && s <= 7) cfg.MapSize = s; i++; }
+                        if (next != null) { int s; if (int.TryParse(next, out s) && s >= 2 && s <= 18) cfg.MapSize = s; i++; }
                         break;
                     case "-mp-ai":
                         if (next != null) { int ai; if (int.TryParse(next, out ai) && ai >= 0 && ai <= 3) cfg.AiCount = ai; i++; }
