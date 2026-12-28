@@ -39,7 +39,8 @@ Select one of three multiplayer modes inside the in-game lobby (Main Menu or pre
 ## Key Features
 
 - **Up to 4 players simultaneously:** Host + up to 3 Clients (`P4–P7`) with per-client Fog of War, independent economy, Spectator Mode on elimination, and Host kick controls.
-- **Full Lobby Browser & Persistence (`F8`):** Automatic LAN / Radmin VPN / ZeroTier discovery (`UDP 25566`), saved nicknames/settings, lobby chat, Copy IP button, **modal input blocking** (clicking the lobby never clicks underlying game buttons), **leader portraits**, and **floating hover tooltips** showing descriptions, perks, starting bonuses, and units.
+- **Native Main Menu Integration & uGUI Lobby:** A native **`Multiplayer`** button sits directly inside the Main Menu parchment box (below `New Game`, above `Load`) — no auto-popup overlay on launch (`F8` remains a quick toggle). The full lobby is built with native Unity uGUI using Circle Empires' own font (`Signika-Bold`), frames, buttons, hover animations, and click sound: LAN / Radmin VPN / ZeroTier auto-discovery (`UDP 25566`), saved nicknames/settings, lobby chat, Copy IP button, **18 leader portraits**, and **floating hover tooltips**.
+- **Large Map Sizes (up to 225 circles):** Select **`XXL 9×9` (81 circles)**, **`Huge 12×12` (144 circles)**, or **`Epic 15×15` (225 circles)** directly in the lobby with automatic max camera zoom scaling and an `8 MB` packet limit.
 - **Host-authoritative TCP networking** on default port **`25565`** with length-prefixed framing and mod version verification (`Protocol v5`).
 - **Non-blocking Pause & Mid-Match Reconnect:** Opening the Escape menu or quitting never freezes other players; disconnected players can seamlessly rejoin an active match (`Wróć do gry` in HUD/Lobby).
 - **Allied Co-op Teamwork:** Units pass through allied gates, allied healers/medics heal damaged allies, and players can send **resource tributes** (`Zasoby` panel in the HUD: Wood / Food / Gold).
@@ -69,7 +70,7 @@ Run **`Uninstall_CircleEmpiresMP.bat`** or click **Uninstall** inside the instal
 ## How to Play (LAN / Radmin VPN / ZeroTier / Localhost)
 
 1. If playing over the internet, connect both players to the same virtual network (e.g., **Radmin VPN** or **ZeroTier**).
-2. Launch **`Circle Empires.exe`** normally. The **Circle Empires MP Lobby `[F8]`** opens automatically in the main menu (toggle visibility anytime with **`F8`**).
+2. Launch **`Circle Empires.exe`** normally and click **`Multiplayer`** directly in the Main Menu (below `New Game`, above `Load`). You can also toggle the lobby anytime with **`F8`**.
 3. **Host:**
    - Open the **Host (Server)** tab, keep port `25565` (ensure Windows Firewall allows inbound `TCP 25565`), and click **Start Hosting**.
    - Select the MP mode (`Archon Co-op` / `PvP` / `Allied Co-op`), map mode, map size, difficulty, AI count, seed, and your leader.

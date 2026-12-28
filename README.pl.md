@@ -39,7 +39,8 @@ Przed rozpoczęciem meczu w lobby moda (Menu Główne lub klawisz **`F8`**) Host
 ## Najważniejsze funkcje
 
 - **Do 4 graczy jednocześnie:** Host + do 3 Klientów (`P4–P7`) z niezależną mgłą wojny, osobną ekonomią, trybem obserwatora po eliminacji oraz możliwością wyrzucenia gracza przez Hosta.
-- **Pełnoprawne lobby i wyszukiwarka (`F8`):** automatyczne wykrywanie gier w LAN / Radmin VPN / ZeroTier (`UDP 25566`), zapisywane nicki i ustawienia, czat w lobby, przycisk Kopiuj IP, **blokowanie klikania przycisków gry pod oknem lobby**, **portrety liderów** oraz **opisy z bonusami przy najechaniu myszką**.
+- **Natywny przycisk w menu głównym i lobby Unity uGUI:** Natywny przycisk **`Multiplayer`** znajduje się bezpośrednio w pergaminowej ramce menu głównego (pod `New Game`, przed `Load`) — bez automatycznej nakładki przy starcie gry (`F8` nadal działa jako szybki przełącznik). Całe lobby jest zbudowane w natywnym Unity uGUI z oryginalną czcionką gry (`Signika-Bold`), ramkami, przyciskami, animacjami hover i dźwiękiem kliknięcia: wyszukiwarka LAN / Radmin VPN / ZeroTier (`UDP 25566`), zapisywane nicki i ustawienia, czat w lobby, Kopiuj IP, **portrety 18 liderów** i **pływające opisy z bonusami**.
+- **Duże mapy (aż do 225 kół):** Nowe rozmiary w lobby — **`XXL 9×9` (81 kół)**, **`Huge 12×12` (144 koła)** i **`Epic 15×15` (225 kół)** — z automatycznym skalowaniem maksymalnego zoomu kamery oraz limitem pakietu `8 MB`.
 - **Autorytatywny transport TCP** na domyślnym porcie **`25565`** z ramkowaniem pakietów i sprawdzaniem wersji moda (`Protokół v5`).
 - **Nieblokująca pauza i powrót do meczu:** otwarcie menu `ESC` lub wyjście z gry nie zatrzymuje pozostałych graczy; rozłączony gracz może wrócić do trwającej rozgrywki (`Wróć do gry` w HUD/Lobby).
 - **Współpraca w trybie Sojusz (Co-op):** jednostki przechodzą przez bramy sojusznika, medycy leczą rannych sojuszników, a gracze mogą przekazywać sobie **zasoby** (panel `Zasoby` w HUD: Drewno / Jedzenie / Złoto).
@@ -69,7 +70,7 @@ Uruchom **`Uninstall_CircleEmpiresMP.bat`** lub wybierz przycisk **Odinstaluj** 
 ## Jak zagrać (LAN / Radmin VPN / ZeroTier / Localhost)
 
 1. Jeśli gracie przez internet, połączcie się w jedną sieć wirtualną (np. **Radmin VPN** lub **ZeroTier**).
-2. Uruchom grę normalnie przez **`Circle Empires.exe`**. Okno **Circle Empires MP Lobby `[F8]`** otworzy się automatycznie w menu głównym (widoczność możesz przełączać klawiszem **`F8`**).
+2. Uruchom grę normalnie przez **`Circle Empires.exe`** i kliknij **`Multiplayer`** w menu głównym (pod `New Game`, przed `Load`). W każdej chwili możesz też przełączać lobby klawiszem **`F8`**.
 3. **Host:**
    - Wybierz zakładkę **Host (Server)**, zostaw port `25565` (upewnij się, że zapora Windows przepuszcza ruch przychodzący `TCP 25565`) i kliknij **Start Hosting**.
    - Wybierz tryb MP (`Archon Co-op` / `PvP` / `Sojusz`), tryb mapy, rozmiar mapy, poziom trudności, liczbę AI, seed oraz własnego lidera.
