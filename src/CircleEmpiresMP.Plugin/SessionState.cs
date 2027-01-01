@@ -66,10 +66,12 @@ namespace CircleEmpiresMP.Plugin
             HostName = "Host",
             ClientName = "Client",
             MatchStarting = false,
-            MaxPlayers = ProtocolConstants.MaxHumanPlayers
+            MaxPlayers = ProtocolConstants.MaxHumanPlayers,
+            AllowResourceUpgrades = true
         };
 
         public MpMode CurrentMode = MpMode.ArchonCoop;
+        public bool AllowResourceUpgrades = true;
         public int HostPlayerId = ProtocolConstants.HostPlayerId;
         public int ClientPlayerId = ProtocolConstants.HostPlayerId;
         public int HumanPlayersCount = 2;

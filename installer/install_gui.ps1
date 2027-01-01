@@ -14,7 +14,7 @@
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $PayloadDir = Join-Path $ScriptDir "payload"
-$ModVersion = "0.3.0"
+$ModVersion = "0.4.0"
 $FirewallRuleName = "Circle Empires MP Mod (TCP 25565)"
 $FirewallDiscoveryRuleName = "Circle Empires MP Discovery (UDP 25566)"
 

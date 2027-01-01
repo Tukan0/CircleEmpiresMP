@@ -21,12 +21,13 @@ namespace CircleEmpiresMP.Protocol
         RightClickThing = 2,
         ActionButton = 3,
         TogglePause = 4,
-        SendResources = 5
+        SendResources = 5,
+        UpgradeUnits = 6
     }
 
     public static class ProtocolConstants
     {
-        public const ushort ProtocolVersion = 5;
+        public const ushort ProtocolVersion = 6;
         public const int DefaultPort = 25565;
         public const int DiscoveryPort = 25566;
         public const int MaxPacketSize = 8 * 1024 * 1024;

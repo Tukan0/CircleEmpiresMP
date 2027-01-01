@@ -25,6 +25,8 @@ namespace CircleEmpiresMP.Plugin
         public Rect LastTributeRect { get; private set; }
         public bool HasPostMatchRect { get; private set; }
         public Rect LastPostMatchRect { get; private set; }
+        public bool HasUpgradeBarRect { get; private set; }
+        public Rect LastUpgradeBarRect { get; private set; }
 
         public StatusHud(MultiplayerManager mgr)
         {
@@ -44,6 +46,7 @@ namespace CircleEmpiresMP.Plugin
             HasSpectatorRect = false;
             HasTributeRect = false;
             HasPostMatchRect = false;
+            HasUpgradeBarRect = false;
 
             if (_toastTimer > 0f)
             {
@@ -54,6 +57,13 @@ namespace CircleEmpiresMP.Plugin
             SessionState s = _mgr.Session;
             General gTop = _mgr.GeneralRef;
             bool lobbyOpen = _mgr.LobbyUi != null && _mgr.LobbyUi.IsVisible;
+
+            // Contextual bottom Unit Resource Upgrade bar (works in BOTH Singleplayer and Multiplayer!)
+            if (!lobbyOpen && gTop != null && gTop.isInMainMenu == 0 && gTop.levelIsFinished == 0
+                && !s.IsLocalSpectator && UnitUpgradeSystem.IsEnabledForCurrentGame())
+            {
+                DrawUpgradeBar(gTop);
+            }
             if (s.MatchEnded && gTop != null && gTop.levelIsFinished != 0 && !lobbyOpen)
             {
                 Rect pmRect = new Rect(Screen.width * 0.5f - 230f, 12f, 460f, 82f);
@@ -230,6 +240,67 @@ namespace CircleEmpiresMP.Plugin
             {
                 DrawTributePanel(s, rect);
             }
+        }
+
+        private void DrawUpgradeBar(General g)
+        {
+            if (g == null || g.manageUI == null || g.locallyControlledPlayer == null) return;
+            Player me = g.locallyControlledPlayer;
+            List<Thing> upgradeable = UnitUpgradeSystem.FilterAndSortUpgradeable(me, g.manageUI.selectedThings);
+            if (upgradeable.Count == 0) return;
+
+            Thing best = upgradeable[0];
+            ThingType nextType = best.thingType.nextLevelThingType;
+            if (nextType == null) return;
+
+            List<int> cost = UnitUpgradeSystem.CalculateMobileUpgradeCost(g, best);
+            bool canAffordOne = g.manageUI.HasResourcesForThisAction(cost, me) == 1;
+            int affordableCount = 0;
+            for (int i = 0; i < upgradeable.Count; i++)
+            {
+                List<int> ci = UnitUpgradeSystem.CalculateMobileUpgradeCost(g, upgradeable[i]);
+                if (g.manageUI.HasResourcesForThisAction(ci, me) == 1) affordableCount++;
+            }
+
+            bool isTukan = CustomContent.IsTukanPlayer(me);
+            float barW = upgradeable.Count > 1 ? 470f : 340f;
+            float barH = 56f;
+            Rect barRect = new Rect((Screen.width - barW) * 0.5f, Screen.height - barH - 14f, barW, barH);
+            HasUpgradeBarRect = true;
+            LastUpgradeBarRect = barRect;
+
+            GUI.Box(barRect, "");
+            GUILayout.BeginArea(new Rect(barRect.x + 8f, barRect.y + 5f, barRect.width - 16f, barRect.height - 10f));
+
+            string title = best.thingType.name + "  \u2192  " + nextType.name;
+            if (isTukan) title += "  (-20% Tukan)";
+            int xpPct = best.xpMax > 0 ? Mathf.RoundToInt(100f * Mathf.Clamp01((float)best.xp / best.xpMax)) : 0;
+            if (xpPct > 0) title += "  [XP " + xpPct + "%]";
+            GUI.color = new Color(1f, 0.92f, 0.55f);
+            GUILayout.Label(title, new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 12, alignment = TextAnchor.MiddleCenter });
+            GUI.color = Color.white;
+
+            GUILayout.BeginHorizontal();
+            GUI.enabled = canAffordOne;
+            GUI.backgroundColor = canAffordOne ? new Color(0.28f, 0.72f, 0.35f) : Color.gray;
+            if (GUILayout.Button("Ulepsz [U] (" + UnitUpgradeSystem.FormatCost(cost) + ")", GUILayout.Height(24f)))
+            {
+                _mgr.RequestUpgradeSelectedUnits(false);
+            }
+            if (upgradeable.Count > 1)
+            {
+                GUI.enabled = affordableCount > 0;
+                GUI.backgroundColor = affordableCount > 0 ? new Color(0.26f, 0.56f, 0.90f) : Color.gray;
+                if (GUILayout.Button("Wszystkie (" + upgradeable.Count + ") [Shift+U]", GUILayout.Height(24f), GUILayout.Width(175f)))
+                {
+                    _mgr.RequestUpgradeSelectedUnits(true);
+                }
+            }
+            GUI.backgroundColor = Color.white;
+            GUI.enabled = true;
+            GUILayout.EndHorizontal();
+
+            GUILayout.EndArea();
         }
 
         private void DrawTributePanel(SessionState s, Rect hudRect)

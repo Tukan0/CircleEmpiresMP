@@ -82,6 +82,10 @@ namespace CircleEmpiresMP.Plugin
                     case ClientCommandType.SendResources:
                         _mgr.TryTransferResources(cid, cmd.Int1, cmd.Int2, cmd.X);
                         break;
+
+                    case ClientCommandType.UpgradeUnits:
+                        HandleUpgradeUnits(g, clientPlayer, cmd);
+                        break;
                 }
             }
 
@@ -204,6 +208,19 @@ namespace CircleEmpiresMP.Plugin
                     break;
             }
             MpLog.Info("[HOST-CMD] ActionButton type=" + btnType + " further=" + furtherType + " for P" + p.id);
+        }
+
+        private void HandleUpgradeUnits(General g, Player p, ClientCommandPacket cmd)
+        {
+            if (!_mgr.Session.AllowResourceUpgrades)
+            {
+                MpLog.Info("[HOST-CMD] Ignored UpgradeUnits from P" + p.id + " (disabled by host).");
+                return;
+            }
+            List<Thing> owned = ResolveOwnedThings(p, cmd.SelectedNetIds);
+            bool upgradeAll = cmd.Int1 != 0;
+            int upgraded = UnitUpgradeSystem.ExecuteUpgradeForPlayer(g, p, owned, upgradeAll);
+            MpLog.Info("[HOST-CMD] UpgradeUnits P" + p.id + " candidates=" + owned.Count + " upgradeAll=" + upgradeAll + " upgraded=" + upgraded);
         }
 
         private List<Thing> ResolveOwnedThings(Player owner, uint[] netIds)

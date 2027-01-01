@@ -29,6 +29,7 @@ namespace CircleEmpiresMP.Plugin
         private bool _autoStarted;
         private uint _nextClientCmdSeq;
         private float _lastLobbyPingBroadcast;
+        private float _aerialVisionTimer;
 
         public General GeneralRef
         {
@@ -71,6 +72,8 @@ namespace CircleEmpiresMP.Plugin
             Session.Lobby.AiDifficultyIndex = ModSettings.LastAiDifficultyIndex;
             Session.Lobby.HostRaceId = ModSettings.LastHostRaceId;
             Session.Lobby.ClientRaceId = ModSettings.LastClientRaceId;
+            Session.Lobby.AllowResourceUpgrades = ModSettings.AllowResourceUpgrades;
+            Session.AllowResourceUpgrades = ModSettings.AllowResourceUpgrades;
             if (Enum.IsDefined(typeof(MpMode), (byte)ModSettings.LastMode))
             {
                 Session.Lobby.Mode = (MpMode)ModSettings.LastMode;
@@ -138,6 +141,31 @@ namespace CircleEmpiresMP.Plugin
             }
 
             General g = GeneralRef;
+            // Keep all flying Toucan birds visibly elevated above shadow & flapping smoothly every frame
+            if (g != null && g.isInMainMenu == 0)
+            {
+                FlyingToucanSystem.UpdateAllAirborneVisuals(g);
+            }
+            // Periodically apply flying Toucan aerial Fog-of-War vision (Singleplayer + Host/Archon)
+            if (g != null && g.isInMainMenu == 0 && g.levelIsFinished == 0 && !Session.IsClientInMatch)
+            {
+                _aerialVisionTimer += Time.unscaledDeltaTime;
+                if (_aerialVisionTimer >= 0.20f)
+                {
+                    _aerialVisionTimer = 0f;
+                    FlyingToucanSystem.UpdateLocalAerialVision(g);
+                }
+            }
+            // Hotkey U / Shift+U: upgrade selected mobile unit(s) for resources (works in MP and Singleplayer)
+            if (g != null && g.isInMainMenu == 0 && g.levelIsFinished == 0
+                && (LobbyUi == null || !LobbyUi.IsVisible)
+                && !LobbyUI.IsAnyTextFieldFocused()
+                && Input.GetKeyDown(KeyCode.U)
+                && UnitUpgradeSystem.IsEnabledForCurrentGame())
+            {
+                bool upgradeAll = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                RequestUpgradeSelectedUnits(upgradeAll);
+            }
             if (!_autoStarted && g != null && g.manageContent != null && g.manageContent.appInitializationDone > 0)
             {
                 _autoStarted = true;
@@ -392,6 +420,47 @@ namespace CircleEmpiresMP.Plugin
             }
             if (InputBlocker != null) InputBlocker.SyncState();
             MpLog.Info("[MENU] Returned cleanly to Main Menu (lobbyOpen=" + openLobby + ", connected=" + Session.PeerConnected + ").");
+        }
+
+        public void RequestUpgradeSelectedUnits(bool upgradeAll)
+        {
+            General g = GeneralRef;
+            if (g == null || g.manageUI == null || g.isInMainMenu > 0 || g.levelIsFinished != 0) return;
+            if (!UnitUpgradeSystem.IsEnabledForCurrentGame()) return;
+            if (Session.IsMultiplayerMatch && Session.IsLocalSpectator) return;
+
+            Player localPlayer = g.locallyControlledPlayer;
+            if (localPlayer == null || g.manageUI.selectedThings == null) return;
+
+            List<Thing> candidates = UnitUpgradeSystem.FilterAndSortUpgradeable(localPlayer, g.manageUI.selectedThings);
+            if (candidates.Count == 0) return;
+
+            if (Session.IsClientInMatch)
+            {
+                List<uint> netIds = new List<uint>(candidates.Count);
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    if (candidates[i].permaId > 0) netIds.Add((uint)candidates[i].permaId);
+                }
+                if (netIds.Count == 0) return;
+                SendClientCommand(new ClientCommandPacket
+                {
+                    CommandType = ClientCommandType.UpgradeUnits,
+                    Int1 = upgradeAll ? 1 : 0,
+                    SelectedNetIds = netIds.ToArray()
+                });
+                return;
+            }
+
+            int upgraded = UnitUpgradeSystem.ExecuteUpgradeForPlayer(g, localPlayer, candidates, upgradeAll);
+            if (upgraded > 0)
+            {
+                if (Session.IsHostInMatch) HostSync.ForceSendImmediate();
+                if (Hud != null)
+                {
+                    Hud.ShowToast(upgraded == 1 ? "Ulepszono jednostkę!" : ("Ulepszono " + upgraded + " jednostek!"));
+                }
+            }
         }
 
         public void RequestSendResources(int targetPlayerId, int resId, int amount)
@@ -679,6 +748,7 @@ namespace CircleEmpiresMP.Plugin
             }
 
             Session.CurrentMode = mode;
+            Session.AllowResourceUpgrades = lobby.AllowResourceUpgrades;
             Session.HostPlayerId = ProtocolConstants.HostPlayerId;
             Session.ClientPlayerId = AllianceRules.GetClientPlayerId(mode);
             Session.HumanPlayersCount = humanCount;
@@ -710,7 +780,9 @@ namespace CircleEmpiresMP.Plugin
                 g.seed = lobby.Seed;
                 g.rnd = new RandomMT(lobby.Seed);
                 g.playerScriptRnd = new RandomMT(lobby.Seed);
-                g.selectedRace = g.manageContent.races[raceIds[ProtocolConstants.HostPlayerId]];
+                Race hostRaceObj = CustomContent.FindRaceByIdOrTukan(g.manageContent, raceIds[ProtocolConstants.HostPlayerId]);
+                if (hostRaceObj != null) g.selectedRace = hostRaceObj;
+                else if (g.manageContent.races.Count > 1) g.selectedRace = g.manageContent.races[1];
                 g.noMoreIntro = 1;
                 g.isInMainMenu = 0;
                 if (g.manageUI != null && g.manageUI.introMenu != null) g.manageUI.introMenu.SetActive(false);
@@ -780,6 +852,7 @@ namespace CircleEmpiresMP.Plugin
             if (!Session.IsClient || g == null || snap == null) return;
 
             Session.CurrentMode = snap.Mode;
+            Session.AllowResourceUpgrades = snap.AllowResourceUpgrades;
             Session.HostPlayerId = ProtocolConstants.HostPlayerId;
             Session.ClientPlayerId = snap.ClientPlayerId;
             Session.HumanPlayersCount = snap.HumanPlayersCount > 0 ? snap.HumanPlayersCount : 2;
@@ -816,7 +889,8 @@ namespace CircleEmpiresMP.Plugin
                 g.rnd = new RandomMT(snap.Seed);
                 g.playerScriptRnd = new RandomMT(snap.Seed);
                 int localRace = (snap.PlayerRaceIds != null && snap.ClientPlayerId < snap.PlayerRaceIds.Length) ? snap.PlayerRaceIds[snap.ClientPlayerId] : 1;
-                if (localRace > 0 && localRace < g.manageContent.races.Count) g.selectedRace = g.manageContent.races[localRace];
+                Race localRaceObj = CustomContent.FindRaceByIdOrTukan(g.manageContent, localRace);
+                if (localRaceObj != null) g.selectedRace = localRaceObj;
                 if (g.selectedRace == null && g.manageContent.races.Count > 1) g.selectedRace = g.manageContent.races[1];
                 if (g.gameMode != null && g.gameMode.id == 0 && g.selectedMonsterHuntType == null && g.manageContent.monsterHuntTypes != null && g.manageContent.monsterHuntTypes.Count > 0)
                 {

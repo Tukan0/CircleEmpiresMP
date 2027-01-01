@@ -12,6 +12,7 @@ namespace CircleEmpiresMP.Plugin
         private RectTransform _specBlockerRt;
         private RectTransform _tributeBlockerRt;
         private RectTransform _postMatchBlockerRt;
+        private RectTransform _upgradeBarBlockerRt;
 
         public static bool IsLobbyBlocking
         {
@@ -33,6 +34,7 @@ namespace CircleEmpiresMP.Plugin
             if (mgr.Hud.HasSpectatorRect && mgr.Hud.LastSpectatorRect.Contains(guiMouse)) return true;
             if (mgr.Hud.HasTributeRect && mgr.Hud.LastTributeRect.Contains(guiMouse)) return true;
             if (mgr.Hud.HasPostMatchRect && mgr.Hud.LastPostMatchRect.Contains(guiMouse)) return true;
+            if (mgr.Hud.HasUpgradeBarRect && mgr.Hud.LastUpgradeBarRect.Contains(guiMouse)) return true;
             return false;
         }
 
@@ -115,6 +117,18 @@ namespace CircleEmpiresMP.Plugin
             pmImg.color = new Color(0f, 0f, 0f, 0f);
             pmImg.raycastTarget = true;
             pmGo.SetActive(false);
+
+            // 6. Invisible raycast blocker synced to the bottom Unit Upgrade bar
+            GameObject upgGo = new GameObject("UpgradeBarBlocker");
+            upgGo.transform.SetParent(_canvasGo.transform, false);
+            _upgradeBarBlockerRt = upgGo.AddComponent<RectTransform>();
+            _upgradeBarBlockerRt.anchorMin = Vector2.zero;
+            _upgradeBarBlockerRt.anchorMax = Vector2.zero;
+            _upgradeBarBlockerRt.pivot = Vector2.zero;
+            Image upgImg = upgGo.AddComponent<Image>();
+            upgImg.color = new Color(0f, 0f, 0f, 0f);
+            upgImg.raycastTarget = true;
+            upgGo.SetActive(false);
         }
 
         public void SyncState()
@@ -179,6 +193,19 @@ namespace CircleEmpiresMP.Plugin
                 if (showPm)
                 {
                     SyncRect(_postMatchBlockerRt, _mgr.Hud.LastPostMatchRect);
+                }
+            }
+
+            if (_upgradeBarBlockerRt != null)
+            {
+                bool showUpg = !lobbyOpen && _mgr.Hud != null && _mgr.Hud.HasUpgradeBarRect;
+                if (_upgradeBarBlockerRt.gameObject.activeSelf != showUpg)
+                {
+                    _upgradeBarBlockerRt.gameObject.SetActive(showUpg);
+                }
+                if (showUpg)
+                {
+                    SyncRect(_upgradeBarBlockerRt, _mgr.Hud.LastUpgradeBarRect);
                 }
             }
         }

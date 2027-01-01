@@ -21,6 +21,9 @@ namespace CircleEmpiresMP.Plugin
             if (g == null || g.circles == null) return;
             int count = g.circles.Count;
             if (_visible.Length != count) Reset(count);
+            int humanCount = (MultiplayerManager.Instance != null && MultiplayerManager.Instance.Session != null)
+                ? MultiplayerManager.Instance.Session.HumanPlayersCount
+                : 2;
 
             if (clientSpectating)
             {
@@ -65,6 +68,10 @@ namespace CircleEmpiresMP.Plugin
                             break;
                         }
                     }
+                }
+                if (!seenNow)
+                {
+                    seenNow = FlyingToucanSystem.IsCircleRevealedByPlayerBirds(g, clientPlayer, c, mode, humanCount, true);
                 }
 
                 if (seenNow)

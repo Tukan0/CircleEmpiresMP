@@ -346,6 +346,10 @@ namespace CircleEmpiresMP.Plugin
                 else
                 {
                     bool isVisible = cIdx >= 0 && ps.FogTracker.IsVisible(cIdx);
+                    if (!isVisible && FlyingToucanSystem.IsFlyingToucan(entry.Thing))
+                    {
+                        isVisible = FlyingToucanSystem.IsEnemyBirdVisibleToViewer(g, entry.Thing, ps.FogTracker.IsVisible);
+                    }
                     bool justRevealed = cIdx >= 0 && ps.NewlyRevealedCircles.Contains(cIdx);
 
                     ushort mask = 0;

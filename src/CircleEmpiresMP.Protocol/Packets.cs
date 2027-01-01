@@ -168,6 +168,7 @@ namespace CircleEmpiresMP.Protocol
         public bool MatchStarting;
         public int MaxPlayers = ProtocolConstants.MaxHumanPlayers;
         public List<LobbyPlayerSlot> Players = new List<LobbyPlayerSlot>();
+        public bool AllowResourceUpgrades = true;
 
         public byte[] ToBytes()
         {
@@ -193,6 +194,7 @@ namespace CircleEmpiresMP.Protocol
                 {
                     Players[i].Write(bw);
                 }
+                bw.Write(AllowResourceUpgrades);
             });
         }
 
@@ -223,6 +225,7 @@ namespace CircleEmpiresMP.Protocol
                 {
                     p.Players.Add(LobbyPlayerSlot.Read(br));
                 }
+                p.AllowResourceUpgrades = br.ReadBoolean();
                 return p;
             });
         }
@@ -600,6 +603,7 @@ namespace CircleEmpiresMP.Protocol
         public int BossCircleIdx;
         public int HumanPlayersCount = 2;
         public int LevelDuration;
+        public bool AllowResourceUpgrades = true;
         public int[] PlayerRaceIds = new int[0];
         public int[] PlayerStartCircleIdxs = new int[0];
         public string[] PlayerNames = new string[0];
@@ -624,6 +628,7 @@ namespace CircleEmpiresMP.Protocol
                 bw.Write(BossCircleIdx);
                 bw.Write(HumanPlayersCount);
                 bw.Write(LevelDuration);
+                bw.Write(AllowResourceUpgrades);
 
                 int pCount = PlayerRaceIds != null ? PlayerRaceIds.Length : 0;
                 bw.Write(pCount);
@@ -669,7 +674,8 @@ namespace CircleEmpiresMP.Protocol
                     ClientPlayerId = br.ReadInt32(),
                     BossCircleIdx = br.ReadInt32(),
                     HumanPlayersCount = br.ReadInt32(),
-                    LevelDuration = br.ReadInt32()
+                    LevelDuration = br.ReadInt32(),
+                    AllowResourceUpgrades = br.ReadBoolean()
                 };
 
                 int pCount = br.ReadInt32();

@@ -38,6 +38,7 @@ namespace CircleEmpiresMP.Plugin
                 BossCircleIdx = g.bossCircle != null ? g.circles.IndexOf(g.bossCircle) : -1,
                 HumanPlayersCount = s.HumanPlayersCount,
                 LevelDuration = g.levelDuration,
+                AllowResourceUpgrades = s.AllowResourceUpgrades,
                 PlayerRaceIds = raceIds,
                 PlayerStartCircleIdxs = startCircleIdxs,
                 PlayerNames = names

@@ -105,6 +105,7 @@ namespace CircleEmpiresMP.Plugin
         private Text _aiDiffValueText;
         private InputField _seedInput;
         private NativeButton _seedRandomBtn;
+        private NativeButton _resourceUpgradeToggleBtn;
         private GameObject _clientSettingsHintGo;
 
         // Bottom Action Bar
@@ -337,6 +338,12 @@ namespace CircleEmpiresMP.Plugin
         // Kept as a no-op for compatibility; all lobby rendering is now native Unity uGUI.
         public void Draw()
         {
+        }
+
+        public static bool IsAnyTextFieldFocused()
+        {
+            MultiplayerManager mgr = MultiplayerManager.Instance;
+            return mgr != null && mgr.LobbyUi != null && mgr.LobbyUi.IsVisible && mgr.LobbyUi.IsAnyInputFocused();
         }
 
         private bool IsAnyInputFocused()
@@ -1093,6 +1100,18 @@ namespace CircleEmpiresMP.Plugin
             });
             NativeUiFactory.AddLayoutElement(_seedRandomBtn.GameObject, prefW: 84f, prefH: 30f);
 
+            // Unit Resource Upgrades toggle
+            _resourceUpgradeToggleBtn = NativeUiFactory.CreateButton(card.transform, "ResourceUpgradeToggle", _theme, "Ulepszanie jednostek za zasoby [U]: TAK", 12, _theme.BtnGreen, () =>
+            {
+                if (!CanHostEditSettings()) return;
+                _mgr.Session.Lobby.AllowResourceUpgrades = !_mgr.Session.Lobby.AllowResourceUpgrades;
+                _mgr.Session.AllowResourceUpgrades = _mgr.Session.Lobby.AllowResourceUpgrades;
+                ModSettings.AllowResourceUpgrades = _mgr.Session.Lobby.AllowResourceUpgrades;
+                _mgr.BroadcastLobbyState();
+                RefreshDynamicUi();
+            }, hoverScale: 1.02f);
+            NativeUiFactory.AddLayoutElement(_resourceUpgradeToggleBtn.GameObject, prefH: 28f);
+
             // Client info hint
             _clientSettingsHintGo = NativeUiFactory.CreatePanel(card.transform, "ClientHint", null, Image.Type.Simple, new Color(0.18f, 0.22f, 0.28f, 0.72f), raycastTarget: false);
             NativeUiFactory.AddLayoutElement(_clientSettingsHintGo, prefH: 32f);
@@ -1661,6 +1680,12 @@ namespace CircleEmpiresMP.Plugin
                 }
             }
             _seedRandomBtn.SetColors(_theme.BtnNeutral, hostEdit);
+            if (_resourceUpgradeToggleBtn != null)
+            {
+                bool allowUpg = lobby.AllowResourceUpgrades;
+                _resourceUpgradeToggleBtn.Label.text = "Ulepszanie jednostek za zasoby [U]: " + (allowUpg ? "TAK" : "NIE");
+                _resourceUpgradeToggleBtn.SetColors(allowUpg ? _theme.BtnGreen : _theme.BtnNeutral, hostEdit);
+            }
             _clientSettingsHintGo.SetActive(!s.IsHost && !s.IsInMatch);
 
             // Bottom action bar
@@ -1762,9 +1787,9 @@ namespace CircleEmpiresMP.Plugin
         private Race FindRaceById(int raceId)
         {
             General g = _mgr.GeneralRef;
-            if (g != null && g.manageContent != null && g.manageContent.races != null && raceId >= 0 && raceId < g.manageContent.races.Count)
+            if (g != null && g.manageContent != null)
             {
-                return g.manageContent.races[raceId];
+                return CustomContent.FindRaceByIdOrTukan(g.manageContent, raceId);
             }
             return null;
         }

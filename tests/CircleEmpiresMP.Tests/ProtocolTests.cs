@@ -97,7 +97,8 @@ namespace CircleEmpiresMP.Tests
                 HostName = "HostPL",
                 ClientName = "ClientPL",
                 MatchStarting = true,
-                MaxPlayers = 4
+                MaxPlayers = 4,
+                AllowResourceUpgrades = false
             };
             lobbyIn.Players.Add(new LobbyPlayerSlot { PeerId = 0, PlayerId = 4, Name = "HostPL", RaceId = 1, Ready = true, IsHost = true });
             lobbyIn.Players.Add(new LobbyPlayerSlot { PeerId = 1, PlayerId = 5, Name = "Gracz2", RaceId = 2, Ready = true, PingMs = 24 });
@@ -117,6 +118,7 @@ namespace CircleEmpiresMP.Tests
             Assert.Equal("Gracz3", lobby.Players[2].Name);
             Assert.Equal(6, lobby.Players[2].PlayerId);
             Assert.Equal(45, lobby.Players[2].PingMs);
+            Assert.False(lobby.AllowResourceUpgrades);
 
             var clu = ClientLobbyUpdatePacket.FromBytes(new ClientLobbyUpdatePacket { ClientRaceId = 5, ClientReady = true, ClientName = "Bartek" }.ToBytes());
             Assert.Equal(5, clu.ClientRaceId);
@@ -137,6 +139,7 @@ namespace CircleEmpiresMP.Tests
                 BossCircleIdx = -1,
                 HumanPlayersCount = 3,
                 LevelDuration = 12345,
+                AllowResourceUpgrades = false,
                 PlayerRaceIds = new[] { 0, 0, 0, 0, 1, 2, 3 },
                 PlayerStartCircleIdxs = new[] { -1, -1, -1, -1, 0, 8, 2 },
                 PlayerNames = new[] { "", "", "", "", "Host", "P2", "P3", "" }
@@ -155,8 +158,9 @@ namespace CircleEmpiresMP.Tests
             Assert.Single(startRt.Connections);
             Assert.Single(startRt.InitialThings);
             Assert.Equal(200, startRt.ClientEconomy.Resources[1]);
+            Assert.False(startRt.AllowResourceUpgrades);
 
-            Assert.Equal(5, ProtocolConstants.ProtocolVersion);
+            Assert.Equal(6, ProtocolConstants.ProtocolVersion);
 
             var delta = new WorldDeltaSnapshotPacket
             {
@@ -212,6 +216,18 @@ namespace CircleEmpiresMP.Tests
             Assert.Equal(2, cmd.Int2);
             Assert.Equal(33u, cmd.CmdSeq);
             Assert.Equal(new uint[] { 10, 11, 12 }, cmd.SelectedNetIds);
+
+            var upgCmd = ClientCommandPacket.FromBytes(new ClientCommandPacket
+            {
+                CommandType = ClientCommandType.UpgradeUnits,
+                CmdSeq = 44,
+                Int1 = 1,
+                SelectedNetIds = new uint[] { 101, 102, 103 }
+            }.ToBytes());
+            Assert.Equal(ClientCommandType.UpgradeUnits, upgCmd.CommandType);
+            Assert.Equal(44u, upgCmd.CmdSeq);
+            Assert.Equal(1, upgCmd.Int1);
+            Assert.Equal(new uint[] { 101, 102, 103 }, upgCmd.SelectedNetIds);
 
             var end = MatchEndPacket.FromBytes(new MatchEndPacket { Result = 1, Message = "GG" }.ToBytes());
             Assert.Equal(1, end.Result);

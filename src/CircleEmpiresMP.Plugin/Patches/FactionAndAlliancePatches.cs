@@ -62,9 +62,10 @@ namespace CircleEmpiresMP.Plugin.Patches
                 for (int i = hostId; i < __instance.players.Count && i < s.MatchPlayerRaceIds.Length; i++)
                 {
                     int rid = s.MatchPlayerRaceIds[i];
-                    if (rid > 0 && rid < __instance.manageContent.races.Count && __instance.manageContent.races[rid] != null)
+                    Race resolved = CustomContent.FindRaceByIdOrTukan(__instance.manageContent, rid);
+                    if (resolved != null && rid > 0)
                     {
-                        __instance.players[i].race = __instance.manageContent.races[rid];
+                        __instance.players[i].race = resolved;
                     }
                 }
             }
@@ -94,9 +95,10 @@ namespace CircleEmpiresMP.Plugin.Patches
                     if (p != null && p.isHumanPlayer > 0)
                     {
                         int rid = s.MatchPlayerRaceIds[i];
-                        if (rid > 0 && rid < __instance.manageContent.races.Count && __instance.manageContent.races[rid] != null)
+                        Race resolved = CustomContent.FindRaceByIdOrTukan(__instance.manageContent, rid);
+                        if (resolved != null && rid > 0)
                         {
-                            p.race = __instance.manageContent.races[rid];
+                            p.race = resolved;
                         }
                     }
                 }

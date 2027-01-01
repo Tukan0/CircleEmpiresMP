@@ -49,7 +49,12 @@ namespace CircleEmpiresMP.Plugin
                         }
                         break;
                     case "-mp-race":
-                        if (next != null) { int r; if (int.TryParse(next, out r) && r >= 1) cfg.RaceId = r; i++; }
+                        if (next != null)
+                        {
+                            if (string.Equals(next, "tukan", StringComparison.OrdinalIgnoreCase)) cfg.RaceId = CustomContent.TukanCanonicalRaceId;
+                            else { int r; if (int.TryParse(next, out r) && r >= 1) cfg.RaceId = r; }
+                            i++;
+                        }
                         break;
                     case "-mp-mapsize":
                         if (next != null) { int s; if (int.TryParse(next, out s) && s >= 2 && s <= 18) cfg.MapSize = s; i++; }

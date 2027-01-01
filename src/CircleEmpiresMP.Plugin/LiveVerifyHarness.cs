@@ -26,6 +26,16 @@ namespace CircleEmpiresMP.Plugin
         private bool _gatePassOk;
         private uint _gateWallNetId;
         private bool _reconnectTriggered;
+        private bool _tukanHostUpgradeOk;
+        private bool _tukanHostDiscountOk;
+        private bool _tukanHostFlightOk;
+        private bool _tukanHostAntiAirOk;
+        private bool _tukanHostVisionOk;
+        private uint _tukanFlyBirdNetId;
+        private bool _tukanClientSawBird;
+        private bool _tukanClientUpgradeOk;
+        private uint _tukanClientUnitNetId;
+        private int _tukanClientOrigTypeId;
         private readonly Dictionary<uint, Vector3> _initialFighterTransforms = new Dictionary<uint, Vector3>();
 
         public LiveVerifyHarness(MultiplayerManager mgr)
@@ -75,7 +85,11 @@ namespace CircleEmpiresMP.Plugin
                 return;
             }
 
-            if (!s.IsInMatch) return;
+            if (!s.IsInMatch)
+            {
+                if (s.IsClient) _timer = 0f;
+                return;
+            }
 
             if (_scenario == "archon") UpdateArchon(s, g);
             else if (_scenario == "pvp") UpdatePvP(s, g);
@@ -83,6 +97,7 @@ namespace CircleEmpiresMP.Plugin
             else if (_scenario == "coop") UpdateCoop(s, g);
             else if (_scenario == "reconnect") UpdateReconnect(s, g);
             else if (_scenario == "rematch") UpdateRematch(s, g);
+            else if (_scenario == "tukan") UpdateTukan(s, g);
         }
 
         private void UpdateArchon(SessionState s, General g)
@@ -402,7 +417,7 @@ namespace CircleEmpiresMP.Plugin
                         nativeUiReady = _mgr.LobbyUi.IsNativeUiReady;
                         builtRaceTiles = _mgr.LobbyUi.BuiltRaceTileCount;
                     }
-                    bool ok = distinctStarts && _mgr.CmdHandler.ExecutedCommands >= 2 && s.HandshakeClientsCount == 2 && blockerReady && startMenuInjected && startMenuLayoutValid && nativeUiReady && builtRaceTiles >= 12;
+                    bool ok = distinctStarts && _mgr.CmdHandler.ExecutedCommands >= 2 && s.HandshakeClientsCount == 2 && blockerReady && startMenuInjected && startMenuLayoutValid && nativeUiReady && builtRaceTiles >= 19;
                     MpLog.Info("[VERIFY][HOST] PVP3 PhaseB clients=" + s.HandshakeClientsCount
                         + " executedCmds=" + _mgr.CmdHandler.ExecutedCommands
                         + " snapshotsSent=" + _mgr.HostSync.LastSeq
@@ -802,6 +817,244 @@ namespace CircleEmpiresMP.Plugin
                 }
             }
             return null;
+        }
+
+        private void UpdateTukan(SessionState s, General g)
+        {
+            if (s.IsHost)
+            {
+                if (_phase == 1 && _timer > 0.8f)
+                {
+                    _phase = 2;
+                    _timer = 0f;
+                    Race tukan = CustomContent.FindTukanRace(g.manageContent);
+                    bool raceOk = tukan != null && tukan.locked == 0 && tukan.sprite != null
+                        && tukan.perkDescription != null && tukan.perkDescription.Contains("-20%");
+                    int birdReady = 0;
+                    for (int id = CustomContent.ThingIdToucan; id <= CustomContent.ThingIdRoyalToucan; id++)
+                    {
+                        if (id < g.manageContent.thingTypes.Count && IsFlyingBirdAnimComplete(g.manageContent.thingTypes[id]))
+                        {
+                            birdReady++;
+                        }
+                    }
+
+                    Player p4 = g.players[4];
+                    Player p5 = g.players.Count > 5 ? g.players[5] : null;
+                    bool hostIsTukan = CustomContent.IsTukanPlayer(p4);
+                    Circle sc = p4 != null ? p4.startCircle : null;
+                    if (p4 != null && sc != null)
+                    {
+                        p4.resources[0] = Math.Max(p4.resources[0], 3000);
+                        p4.resources[1] = Math.Max(p4.resources[1], 3000);
+                        p4.resources[2] = Math.Max(p4.resources[2], 3000);
+
+                        // 1. Spawn a Toucan inside start circle to test resource upgrade + Tukan -20% discount
+                        Thing upgBird = g.generateMap.CreateThing(sc.currentPos.x - 200, sc.currentPos.y + 150, g.manageContent.thingTypes[CustomContent.ThingIdToucan], sc, p4, null, 1, 0, 0, 0);
+                        // 2. Spawn a second Toucan and order it to fly OUTSIDE all circles into the void!
+                        Thing flyBird = g.generateMap.CreateThing(sc.currentPos.x + 250, sc.currentPos.y + 250, g.manageContent.thingTypes[CustomContent.ThingIdToucan], sc, p4, null, 1, 0, 0, 0);
+                        // Spawn anti-air test units on host circle (Guard=7 melee, Archer=14 ranged, Tower=23 building)
+                        Thing testGuard = g.generateMap.CreateThing(sc.currentPos.x - 500, sc.currentPos.y, g.manageContent.thingTypes[7], sc, p5 ?? g.players[0], null, 1, 0, 0, 0);
+                        Thing testArcher = g.generateMap.CreateThing(sc.currentPos.x + 500, sc.currentPos.y, g.manageContent.thingTypes[14], sc, p5 ?? g.players[0], null, 1, 0, 0, 0);
+                        Thing testTower = g.generateMap.CreateThing(sc.currentPos.x, sc.currentPos.y + 500, g.manageContent.thingTypes[23], sc, p5 ?? g.players[0], null, 1, 0, 0, 0);
+
+                        if (flyBird != null)
+                        {
+                            _tukanFlyBirdNetId = (uint)flyBird.permaId;
+                            // Compute void point outside ALL circles (offset outside circle rim perpendicular to grid)
+                            int step = g.circleSizeInNodes + 2 * g.halfConnectionLength;
+                            int voidX = sc.currentPos.x + step / 2;
+                            int voidY = sc.currentPos.y + step / 2;
+                            flyBird.ApplyMouseMovementOrder(voidX, voidY, 0);
+
+                            // Immediate over-circle anti-air checks: melee blocked, tower allowed, archer allowed
+                            bool meleeOverBlocked = !FlyingToucanSystem.CanAttackerHitTarget(g, testGuard, flyBird);
+                            bool towerOverAllowed = FlyingToucanSystem.CanAttackerHitTarget(g, testTower, flyBird);
+                            bool archerOverAllowed = FlyingToucanSystem.CanAttackerHitTarget(g, testArcher, flyBird);
+
+                            // Temporarily inspect outside-circle anti-air & vision using a void probe position
+                            V2Int origPos = flyBird.currentPos;
+                            flyBird.currentPos = new V2Int(voidX, voidY);
+                            bool overCircleAtVoid = FlyingToucanSystem.IsOverAnyCircle(g, flyBird.currentPos);
+                            bool meleeOutBlocked = !FlyingToucanSystem.CanAttackerHitTarget(g, testGuard, flyBird);
+                            bool towerOutBlocked = !FlyingToucanSystem.CanAttackerHitTarget(g, testTower, flyBird);
+                            bool archerOutAllowed = FlyingToucanSystem.CanAttackerHitTarget(g, testArcher, flyBird);
+                            _tukanHostVisionOk = FlyingToucanSystem.IsCircleRevealedByPlayerBirds(g, p4, sc, s.CurrentMode, s.HumanPlayersCount, true);
+                            flyBird.currentPos = origPos;
+
+                            _tukanHostAntiAirOk = !overCircleAtVoid && meleeOverBlocked && towerOverAllowed && archerOverAllowed && meleeOutBlocked && towerOutBlocked && archerOutAllowed;
+                            MpLog.Info("[VERIFY][HOST] TUKAN antiAir: overVoid=" + overCircleAtVoid
+                                + " meleeIn=" + !meleeOverBlocked + " meleeOut=" + !meleeOutBlocked
+                                + " towerIn=" + towerOverAllowed + " towerOut=" + !towerOutBlocked
+                                + " archerIn=" + archerOverAllowed + " archerOut=" + archerOutAllowed
+                                + " aerialVision=" + _tukanHostVisionOk);
+
+                            // Remove dummy test attackers so they don't kill our flying bird prematurely during the flight check
+                            if (testGuard != null) testGuard.DestroySimple(null, 1);
+                            if (testArcher != null) testArcher.DestroySimple(null, 1);
+                            if (testTower != null) testTower.DestroySimple(null, 1);
+                        }
+
+                        if (upgBird != null && p5 != null)
+                        {
+                            List<int> tukanCost = UnitUpgradeSystem.CalculateMobileUpgradeCost(g, upgBird);
+                            Player origPlayer = upgBird.player;
+                            upgBird.player = p5;
+                            List<int> normalCost = UnitUpgradeSystem.CalculateMobileUpgradeCost(g, upgBird);
+                            upgBird.player = origPlayer;
+                            _tukanHostDiscountOk = (tukanCost[0] + tukanCost[1] + tukanCost[2]) < (normalCost[0] + normalCost[1] + normalCost[2]);
+
+                            int resSumBefore = p4.resources[0] + p4.resources[1] + p4.resources[2];
+                            int upgraded = UnitUpgradeSystem.ExecuteUpgradeForPlayer(g, p4, new List<Thing> { upgBird }, false);
+                            int resSumAfter = p4.resources[0] + p4.resources[1] + p4.resources[2];
+                            _tukanHostUpgradeOk = upgraded == 1 && resSumAfter < resSumBefore;
+                            MpLog.Info("[VERIFY][HOST] TUKAN upgrade: raceOk=" + raceOk
+                                + " hostIsTukan=" + hostIsTukan
+                                + " birdReady=" + birdReady + "/2"
+                                + " tukanCost=" + UnitUpgradeSystem.FormatCost(tukanCost)
+                                + " normalCost=" + UnitUpgradeSystem.FormatCost(normalCost)
+                                + " discountOk=" + _tukanHostDiscountOk
+                                + " upgraded=" + upgraded
+                                + " resBefore=" + resSumBefore + " resAfter=" + resSumAfter);
+                        }
+                    }
+
+                    if (p5 != null)
+                    {
+                        p5.resources[0] = Math.Max(p5.resources[0], 3000);
+                        p5.resources[1] = Math.Max(p5.resources[1], 3000);
+                        p5.resources[2] = Math.Max(p5.resources[2], 3000);
+                    }
+                    // Spawn a flying Toucan near Client's visible circle so Client sees it over TCP despite PvP fog
+                    if (p5 != null && p5.startCircle != null && p4 != null)
+                    {
+                        Circle csc = p5.startCircle;
+                        g.generateMap.CreateThing(csc.currentPos.x - 350, csc.currentPos.y + 350, g.manageContent.thingTypes[CustomContent.ThingIdToucan], csc, p4, null, 1, 0, 0, 0);
+                    }
+                    _mgr.HostSync.ForceSendImmediate();
+                }
+                else if (_phase == 2 && _timer > 6.0f)
+                {
+                    Race tukan = CustomContent.FindTukanRace(g.manageContent);
+                    bool raceOk = tukan != null && tukan.locked == 0 && tukan.sprite != null;
+                    int birdReady = 0;
+                    for (int id = CustomContent.ThingIdToucan; id <= CustomContent.ThingIdRoyalToucan; id++)
+                    {
+                        if (id < g.manageContent.thingTypes.Count && IsFlyingBirdAnimComplete(g.manageContent.thingTypes[id]))
+                        {
+                            birdReady++;
+                        }
+                    }
+                    Thing fb = _tukanFlyBirdNetId > 0 ? _mgr.Registry.GetThing(_tukanFlyBirdNetId) : null;
+                    _tukanHostFlightOk = fb != null && fb.hasBeenDestroyed == 0 && !FlyingToucanSystem.IsOverAnyCircle(g, fb.currentPos);
+                    bool elevOk = false;
+                    string elevInfo = "n/a";
+                    if (fb != null && fb.visual != null && fb.shadow != null)
+                    {
+                        FlyingToucanSystem.UpdateAirborneVisual(fb);
+                        float vy = fb.visual.transform.position.y;
+                        float sy = fb.shadow.transform.position.y;
+                        float selY = fb.selectionCircle != null ? fb.selectionCircle.transform.position.y : sy;
+                        bool animOff = fb.animator == null || !fb.animator.enabled;
+                        elevOk = vy > sy + 0.5f && vy > selY + 0.5f && animOff;
+                        elevInfo = "visY=" + vy.ToString("F2") + " shadowY=" + sy.ToString("F2") + " selY=" + selY.ToString("F2") + " animOff=" + animOff;
+                    }
+                    bool ok = raceOk && birdReady == 2 && _tukanHostFlightOk && elevOk && _tukanHostAntiAirOk && _tukanHostVisionOk && _tukanHostUpgradeOk && _tukanHostDiscountOk && s.AllowResourceUpgrades && _mgr.CmdHandler.ExecutedCommands >= 1;
+                    MpLog.Info("[VERIFY][HOST] TUKAN summary: raceOk=" + raceOk + " birdReady=" + birdReady + "/2 flightOutOk=" + _tukanHostFlightOk + " elevOk=" + elevOk + "(" + elevInfo + ") antiAirOk=" + _tukanHostAntiAirOk + " visionOk=" + _tukanHostVisionOk + " hostUpgradeOk=" + _tukanHostUpgradeOk + " discountOk=" + _tukanHostDiscountOk + " allowUpgrades=" + s.AllowResourceUpgrades + " cmds=" + _mgr.CmdHandler.ExecutedCommands);
+                    MpLog.Info(ok ? "[VERIFY][HOST] PASS:TUKAN" : "[VERIFY][HOST] FAIL:TUKAN");
+                    _done = true;
+                }
+            }
+            else if (s.IsClient)
+            {
+                if (_phase == 0 && _timer > 2.2f)
+                {
+                    _phase = 1;
+                    _timer = 0f;
+                    _tukanClientSawBird = false;
+                    for (int i = 0; i < g.allThings.Count; i++)
+                    {
+                        Thing t = g.allThings[i];
+                        if (t == null || t.hasBeenDestroyed > 0 || t.thingType == null) continue;
+                        if (CustomContent.IsToucanUnit(t.thingType))
+                        {
+                            _tukanClientSawBird = true;
+                            break;
+                        }
+                    }
+
+                    Player me = g.players.Count > s.ClientPlayerId ? g.players[s.ClientPlayerId] : null;
+                    Thing upgCandidate = null;
+                    if (me != null)
+                    {
+                        List<Thing> upgs = UnitUpgradeSystem.FilterAndSortUpgradeable(me, me.things);
+                        if (upgs.Count > 0) upgCandidate = upgs[0];
+                    }
+                    if (upgCandidate != null && upgCandidate.permaId > 0)
+                    {
+                        _tukanClientUnitNetId = (uint)upgCandidate.permaId;
+                        _tukanClientOrigTypeId = upgCandidate.thingType.id;
+                        _mgr.SendClientCommand(new ClientCommandPacket
+                        {
+                            CommandType = ClientCommandType.UpgradeUnits,
+                            Int1 = 0,
+                            SelectedNetIds = new[] { _tukanClientUnitNetId }
+                        });
+                        MpLog.Info("[VERIFY][CLIENT] TUKAN sent UpgradeUnits for NetId=" + _tukanClientUnitNetId + " (" + upgCandidate.thingType.name + " id=" + _tukanClientOrigTypeId + ") sawBird=" + _tukanClientSawBird);
+                    }
+                    else
+                    {
+                        MpLog.Warn("[VERIFY][CLIENT] TUKAN no upgradeable unit found on client!");
+                    }
+                }
+                else if (_phase == 1 && _timer > 3.0f)
+                {
+                    Race tukan = CustomContent.FindTukanRace(g.manageContent);
+                    bool raceOk = tukan != null && tukan.locked == 0 && tukan.sprite != null
+                        && tukan.perkDescription != null && tukan.perkDescription.Contains("-20%");
+                    int birdReady = 0;
+                    for (int id = CustomContent.ThingIdToucan; id <= CustomContent.ThingIdRoyalToucan; id++)
+                    {
+                        if (id < g.manageContent.thingTypes.Count && IsFlyingBirdAnimComplete(g.manageContent.thingTypes[id]))
+                        {
+                            birdReady++;
+                        }
+                    }
+
+                    Player me = g.players.Count > s.ClientPlayerId ? g.players[s.ClientPlayerId] : null;
+                    bool hasLeveledUnit = false;
+                    string leveledName = "";
+                    if (me != null)
+                    {
+                        for (int i = 0; i < me.things.Count; i++)
+                        {
+                            Thing t = me.things[i];
+                            if (t != null && t.hasBeenDestroyed == 0 && t.thingType != null && t.thingType.level >= 2 && t.thingType.isMobile > 0)
+                            {
+                                hasLeveledUnit = true;
+                                leveledName = t.thingType.name + " (id=" + t.thingType.id + ", L" + t.thingType.level + ")";
+                                break;
+                            }
+                        }
+                    }
+                    _tukanClientUpgradeOk = hasLeveledUnit;
+                    bool ok = raceOk && birdReady == 2 && _tukanClientSawBird && _tukanClientUpgradeOk && s.AllowResourceUpgrades;
+                    MpLog.Info("[VERIFY][CLIENT] TUKAN summary: raceOk=" + raceOk + " birdReady=" + birdReady + "/2 sawBird=" + _tukanClientSawBird + " clientUpgradeOk=" + _tukanClientUpgradeOk + " leveled=" + leveledName + " allowUpgrades=" + s.AllowResourceUpgrades);
+                    MpLog.Info(ok ? "[VERIFY][CLIENT] PASS:TUKAN" : "[VERIFY][CLIENT] FAIL:TUKAN");
+                    _done = true;
+                }
+            }
+        }
+
+        private static bool IsFlyingBirdAnimComplete(ThingType tt)
+        {
+            return tt != null
+                && tt.canAttack == 0
+                && tt.sprite != null
+                && tt.spriteWater != null
+                && tt.spriteSizeFixedForUI != null
+                && tt.spritesMoving != null && tt.spritesMoving.Count == 4
+                && tt.spritesMovingWater != null && tt.spritesMovingWater.Count == 4;
         }
 
         private static ThingType FindAffordableMobile(General g, Player p)

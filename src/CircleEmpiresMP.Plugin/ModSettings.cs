@@ -21,6 +21,7 @@ namespace CircleEmpiresMP.Plugin
         private static ConfigEntry<int> _lastAiDifficultyIndex;
         private static ConfigEntry<int> _lastHostRaceId;
         private static ConfigEntry<int> _lastClientRaceId;
+        private static ConfigEntry<bool> _allowResourceUpgrades;
 
         public static void Init(ConfigFile cfg)
         {
@@ -43,6 +44,7 @@ namespace CircleEmpiresMP.Plugin
             _lastAiDifficultyIndex = cfg.Bind("Lobby", "LastAiDifficultyIndex", 1, "Last selected AI difficulty index");
             _lastHostRaceId = cfg.Bind("Lobby", "LastHostRaceId", 1, "Last selected Host leader race ID");
             _lastClientRaceId = cfg.Bind("Lobby", "LastClientRaceId", 2, "Last selected Client leader race ID");
+            _allowResourceUpgrades = cfg.Bind("Lobby", "AllowResourceUpgrades", true, "Allow upgrading mobile units using resources (hotkey U)");
         }
 
         public static string PlayerName
@@ -127,6 +129,12 @@ namespace CircleEmpiresMP.Plugin
         {
             get { return _lastClientRaceId != null ? _lastClientRaceId.Value : 2; }
             set { if (_lastClientRaceId != null && value > 0) _lastClientRaceId.Value = value; }
+        }
+
+        public static bool AllowResourceUpgrades
+        {
+            get { return _allowResourceUpgrades == null || _allowResourceUpgrades.Value; }
+            set { if (_allowResourceUpgrades != null) _allowResourceUpgrades.Value = value; }
         }
 
         public static string SanitizeNick(string raw, string fallback)

@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Version = "0.3.0"
+$Version = "0.4.0"
 $DistRoot = Join-Path $Root "dist"
 $StageDir = Join-Path $DistRoot "CircleEmpiresMP_v$Version"
 $PayloadDir = Join-Path $StageDir "payload"

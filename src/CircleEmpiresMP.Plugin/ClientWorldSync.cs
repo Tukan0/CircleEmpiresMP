@@ -212,10 +212,15 @@ namespace CircleEmpiresMP.Plugin
                         }
                     }
 
-                    // Enforce authoritative visual visibility invariant strictly from Host circle state
+                    // Enforce authoritative visual visibility invariant strictly from Host circle state (+ nearby flying Toucans)
                     if (t.circle != null)
                     {
-                        if (t.circle.isVisible > 0 || _mgr.Session.IsLocalSpectator) t.ShowVisual();
+                        bool show = t.circle.isVisible > 0 || _mgr.Session.IsLocalSpectator;
+                        if (!show && FlyingToucanSystem.IsFlyingToucan(t))
+                        {
+                            show = FlyingToucanSystem.IsEnemyBirdVisibleToViewer(g, t, idx => idx >= 0 && idx < g.circles.Count && g.circles[idx] != null && g.circles[idx].isVisible > 0);
+                        }
+                        if (show) t.ShowVisual();
                         else t.HideVisual();
                     }
 
@@ -373,6 +378,18 @@ namespace CircleEmpiresMP.Plugin
                     _visSweepTimer = 0f;
                     EnforceVisibilityInvariant(g);
                 }
+                // Continuously animate airborne flying Toucans at 60 FPS even while hovering
+                if (g.allThings != null)
+                {
+                    for (int bi = 0; bi < g.allThings.Count; bi++)
+                    {
+                        Thing bt = g.allThings[bi];
+                        if (bt != null && bt.hasBeenDestroyed == 0 && FlyingToucanSystem.IsFlyingToucan(bt))
+                        {
+                            FlyingToucanSystem.UpdateAirborneVisual(bt);
+                        }
+                    }
+                }
             }
 
             if (_mgr.Registry.Interps.Count == 0) return;
@@ -444,6 +461,10 @@ namespace CircleEmpiresMP.Plugin
                 Thing t = g.allThings[i];
                 if (t == null || t.hasBeenDestroyed > 0 || t.circle == null) continue;
                 bool shouldShow = spectating || t.circle.isVisible > 0;
+                if (!shouldShow && FlyingToucanSystem.IsFlyingToucan(t))
+                {
+                    shouldShow = FlyingToucanSystem.IsEnemyBirdVisibleToViewer(g, t, idx => idx >= 0 && idx < g.circles.Count && g.circles[idx] != null && g.circles[idx].isVisible > 0);
+                }
                 if (shouldShow)
                 {
                     if (t.visualGroup != null && !t.visualGroup.activeSelf) t.ShowVisual();
